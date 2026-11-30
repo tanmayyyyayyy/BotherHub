@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -771,6 +771,34 @@ def _verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest, expected)
 
 
+AUTH_SESSION_RETENTION = timedelta(days=30)
+
+
+def _issue_auth_session(db, user_id: str, profile_id: str) -> str:
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = (datetime.now(timezone.utc) + AUTH_SESSION_RETENTION).isoformat()
+    db.execute(
+        "INSERT INTO auth_sessions (token_hash,user_id,profile_id,expires_at,created_at) VALUES (?,?,?,?,?)",
+        (token_hash, user_id, profile_id, expires_at, now()),
+    )
+    return token
+
+
+def _require_auth_session(db, profile_id: str, authorization: str | None) -> None:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(401, "Sign in to run your personal creator audit.")
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    session = db.execute(
+        """SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id
+           WHERE s.token_hash=? AND s.profile_id=? AND s.expires_at>?""",
+        (token_hash, profile_id, now()),
+    ).fetchone()
+    if session is None:
+        raise HTTPException(401, "Your sign-in has expired. Sign in again to run this audit.")
+
+
 class AuthSignupRequest(BaseModel):
     email: str = Field(min_length=5, max_length=160)
     password: str = Field(min_length=6, max_length=128)
@@ -806,7 +834,8 @@ def auth_signup(body: AuthSignupRequest):
             (user_id, email, _hash_password(body.password), pid, now()),
         )
         profile_row = db.execute("SELECT * FROM profiles WHERE id=?", (pid,)).fetchone()
-        return {"user": {"id": user_id, "email": email}, "profile": profile_out(profile_row)}
+        token = _issue_auth_session(db, user_id, pid)
+        return {"user": {"id": user_id, "email": email}, "profile": profile_out(profile_row), "token": token}
 
 
 @app.post("/api/v1/auth/login")
@@ -819,7 +848,18 @@ def auth_login(body: AuthLoginRequest):
         profile_row = db.execute("SELECT * FROM profiles WHERE id=?", (user_row["profile_id"],)).fetchone()
         if profile_row is None:
             raise HTTPException(404, "Linked profile not found.")
-        return {"user": {"id": user_row["id"], "email": user_row["email"]}, "profile": profile_out(profile_row)}
+        token = _issue_auth_session(db, user_row["id"], user_row["profile_id"])
+        return {"user": {"id": user_row["id"], "email": user_row["email"]}, "profile": profile_out(profile_row), "token": token}
+
+
+@app.post("/api/v1/auth/logout")
+def auth_logout(authorization: str | None = Header(default=None)):
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+        with transaction() as db:
+            db.execute("DELETE FROM auth_sessions WHERE token_hash=?", (token_hash,))
+    return {"ok": True}
 
 
 @app.get("/api/v1/profiles")
@@ -872,6 +912,24 @@ def update_profile(profile_id: str, body: ProfileUpdate):
             prefs["entities"] = body.entities
         db.execute("""UPDATE profiles SET label=?,profile_type=?,objective=?,country=?,language=?,preferences_json=? WHERE id=?""",
                    (d["label"], d["profile_type"], d["objective"], d["country"], d["language"], dumps(prefs), profile_id))
+        if getattr(body, "country", None) is not None:
+            new_country = body.country.strip().lower()
+            country_names = {
+                "in": "India",
+                "us": "United States",
+                "gb": "United Kingdom",
+                "ca": "Canada",
+                "au": "Australia",
+                "sg": "Singapore",
+                "ae": "United Arab Emirates",
+            }
+            new_cname = country_names.get(new_country, new_country.upper())
+            db.execute(
+                """UPDATE watches 
+                   SET country=?, anchor=?, label=? 
+                   WHERE profile_id=? AND anchor_type='geo' AND (topic='technology market trends' OR label LIKE '%technology & market%')""",
+                (new_country, new_cname, f"{new_cname} technology & market", profile_id),
+            )
         return profile_out(db.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone())
 
 
@@ -1914,12 +1972,13 @@ class CreatorAuditRequest(BaseModel):
 
 
 @app.post("/api/v1/creators/audit")
-def audit_creator_route(body: CreatorAuditRequest):
+def audit_creator_route(body: CreatorAuditRequest, authorization: str | None = Header(default=None)):
     """Audit an individual creator's own channel performance, fair sponsorship rate card, peer benchmarks & sponsor leads."""
     with transaction() as db:
         row = db.execute("SELECT * FROM profiles WHERE id=?", (body.profile_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Profile not found")
+        _require_auth_session(db, body.profile_id, authorization)
         profile = profile_out(row)
     ctx = build_personalization_context(profile, intent="influencer_eval")
 

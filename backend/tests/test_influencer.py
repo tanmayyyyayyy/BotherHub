@@ -154,10 +154,12 @@ class InfluencerEvaluatorTests(unittest.TestCase):
 
 
     def test_creator_audit_route_and_profile_lens_switch(self):
-        prof = self.client.post(
-            "/api/v1/profiles",
-            json={"profile_type": "business", "label": "Creator Test", "country": "in"},
+        signup = self.client.post(
+            "/api/v1/auth/signup",
+            json={"email": "creator_audit@botherhub.in", "password": "secretpassword123", "country": "in"},
         ).json()
+        prof = signup["profile"]
+        token = signup["token"]
 
         # Switch profile lens from business -> individual via PATCH
         patched = self.client.patch(
@@ -187,16 +189,29 @@ class InfluencerEvaluatorTests(unittest.TestCase):
                 ])
             return ("/google", {}, 5, "mock", 200, [])
 
+        # Unauthenticated request must fail closed with 401
+        unauth = self.client.post("/api/v1/creators/audit", json={
+            "profile_id": prof["id"],
+            "handle": "@VenomsTech",
+            "platform": "youtube",
+            "niche": "Tech & Gaming",
+        })
+        self.assertEqual(unauth.status_code, 401)
+
         with patch("app.main.search", side_effect=fake_search):
-            res = self.client.post("/api/v1/creators/audit", json={
-                "profile_id": prof["id"],
-                "handle": "@VenomsTech",
-                "platform": "youtube",
-                "niche": "Tech & Gaming",
-                "peer_handles": ["@GyanTherapy"],
-                "retention_pct": 52,
-                "core_audience_pct": 80,
-            })
+            res = self.client.post(
+                "/api/v1/creators/audit",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "profile_id": prof["id"],
+                    "handle": "@VenomsTech",
+                    "platform": "youtube",
+                    "niche": "Tech & Gaming",
+                    "peer_handles": ["@GyanTherapy"],
+                    "retention_pct": 52,
+                    "core_audience_pct": 80,
+                },
+            )
 
         self.assertEqual(res.status_code, 200)
         body = res.json()

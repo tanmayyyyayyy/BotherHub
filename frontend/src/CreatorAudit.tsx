@@ -90,19 +90,49 @@ function healthClass(tier: string): string {
   return 'is-missing';
 }
 
+function healthLabel(tier: string): string {
+  if (tier.startsWith('Viral')) return 'High views for channel size';
+  if (tier.startsWith('Healthy')) return 'Steady reach';
+  if (tier.startsWith('Reach Fatigue')) return 'Reach may need attention';
+  return 'More channel data needed';
+}
+
+function reachSummary(tier: string, ratio: number | null): string {
+  if (ratio === null) return 'There is not enough public view or follower data to compare your reach yet.';
+  const comparison = `${ratio}% views compared with followers`;
+  if (tier.startsWith('Viral')) return `${comparison}. This is a simple channel-size comparison, not a measure of unique viewers.`;
+  if (tier.startsWith('Healthy')) return `${comparison}. Your recent views are in a steady range compared with your follower count.`;
+  return `${comparison}. Your recent views are lower compared with your follower count; check your latest analytics for more context.`;
+}
+
+function metricSourceLabel(source: string): string {
+  if (source === 'user_supplied') return 'Based on the figure you entered';
+  if (source.startsWith('live_median_')) {
+    const count = source.match(/live_median_(\d+)_videos/)?.[1];
+    return count ? `Median from ${count} recent videos` : 'From recent public videos';
+  }
+  if (source === 'live_profile_media') return 'From public profile data';
+  if (source === 'missing_needs_screenshot' || source === 'missing') return 'Not available publicly';
+  return 'From public channel data';
+}
+
 export function CreatorAudit({
   apiBase,
   profileId,
+  isAuthenticated,
+  onRequireLogin,
   onSwitchLens,
 }: {
   apiBase: string;
   profileId?: string;
+  isAuthenticated: boolean;
+  onRequireLogin: (createAccount: boolean) => void;
   onSwitchLens?: (nextType: 'business' | 'individual') => void;
 }) {
-  const [handle, setHandle] = useState('@VenomsTech');
+  const [handle, setHandle] = useState('');
   const [platform, setPlatform] = useState<'youtube' | 'instagram'>('youtube');
   const [niche, setNiche] = useState('Tech & Gaming Hardware');
-  const [peersInput, setPeersInput] = useState('@GyanTherapy');
+  const [peersInput, setPeersInput] = useState('');
   const [suppliedAvgViews, setSuppliedAvgViews] = useState('');
   const [retentionPct, setRetentionPct] = useState('');
   const [coreAudiencePct, setCoreAudiencePct] = useState('');
@@ -133,7 +163,10 @@ export function CreatorAudit({
     try {
       const res = await fetch(`${apiBase}/creators/audit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('botherhub.authToken') || ''}`,
+        },
         body: JSON.stringify({
           profile_id: profileId,
           handle: handle.trim(),
@@ -161,13 +194,10 @@ export function CreatorAudit({
   return (
     <main className="dedicated-page-shell">
       <section className="rank-hero">
-        <span className="dedicated-kicker">
-          <Award size={13} /> INDIVIDUAL CREATOR & PERSONAL BRAND STUDIO
-        </span>
-        <h1>Creator Audit & Sponsorship Rate Card</h1>
+        <h1>Check your channel’s reach and sponsorship rates</h1>
         <p>
-          Audit your own YouTube or Instagram reach, benchmark against peers, calculate fair sponsorship pricing based
-          on real median views, and discover active brand sponsors in your niche.
+          See how your recent views compare with your followers, compare your channel with similar creators, and get an
+          estimated sponsorship rate range before you pitch a brand. Estimates are not guaranteed offers.
         </p>
 
         {onSwitchLens && (
@@ -186,14 +216,68 @@ export function CreatorAudit({
           </div>
         )}
 
+        {!isAuthenticated ? (
+          <div className="influencer-grid-shell creator-login-gate">
+            <section className="influencer-intake-card" aria-labelledby="creator-login-title">
+              <h2 id="creator-login-title">Sign in to run your channel audit</h2>
+              <p>
+                Sign in or create a free account to run your personal audit. Your account connects it to your saved
+                BotherHub profile.
+              </p>
+              <div className="creator-login-actions">
+                <button type="button" className="rank-submit-btn" onClick={() => onRequireLogin(false)}>
+                  Sign in
+                </button>
+                <button type="button" className="creator-create-account" onClick={() => onRequireLogin(true)}>
+                  Create a free account
+                </button>
+              </div>
+            </section>
+
+            <section className="influencer-results-pane" aria-labelledby="creator-guide-title">
+              <div className="inf-empty-preview creator-guide-preview">
+                <div className="inf-empty-icon">
+                  <Award size={24} color="#dc2626" />
+                </div>
+                <h3 id="creator-guide-title">Why use this as a creator?</h3>
+                <p>
+                  Follower count alone does not show how many people watch your content. This page helps you understand
+                  your reach, prepare a rate card, and go into brand discussions with useful benchmarks.
+                </p>
+                <p>
+                  How rates are estimated: recent views are combined with typical rates for your content topic. Optional
+                  watch-retention and audience-country figures can adjust the estimate.
+                </p>
+                <div className="inf-guide-grid">
+                  <div className="inf-guide-tile">
+                    <b>Check your reach</b>
+                    <small>Compare typical views with your follower or subscriber count.</small>
+                  </div>
+                  <div className="inf-guide-tile">
+                    <b>Estimate sponsorship rates</b>
+                    <small>See suggested ranges for videos, mentions, Reels or Shorts, and bundles.</small>
+                  </div>
+                  <div className="inf-guide-tile">
+                    <b>Compare similar creators</b>
+                    <small>Add up to three channels to compare their public views and reach.</small>
+                  </div>
+                  <div className="inf-guide-tile">
+                    <b>Find possible sponsors</b>
+                    <small>See public web results for brands connected to your topic.</small>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : (
         <div className="influencer-grid-shell">
           <form className="influencer-intake-card" onSubmit={(e) => void runAudit(e)}>
             <div className="inf-section-head">
-              <h2>1. Your Creator Profile</h2>
+              <h2>Your channel details</h2>
             </div>
 
             <div className="inf-field">
-              <label htmlFor="ca-handle">Your Channel / Profile Handle</label>
+              <label htmlFor="ca-handle">YouTube or Instagram handle</label>
               <input
                 id="ca-handle"
                 type="text"
@@ -217,7 +301,7 @@ export function CreatorAudit({
                 </select>
               </div>
               <div className="inf-field">
-                <label htmlFor="ca-niche">Content Niche</label>
+                <label htmlFor="ca-niche">What do you post about?</label>
                 <input
                   id="ca-niche"
                   type="text"
@@ -230,7 +314,7 @@ export function CreatorAudit({
             </div>
 
             <div className="inf-field">
-              <label htmlFor="ca-peers">Peer Creators to Benchmark (up to 3)</label>
+              <label htmlFor="ca-peers">Similar creators to compare (optional, up to 3)</label>
               <input
                 id="ca-peers"
                 type="text"
@@ -243,11 +327,12 @@ export function CreatorAudit({
             <div className="inf-divider" />
 
             <div className="inf-section-head">
-              <h2>2. Studio Proof (Optional Boost)</h2>
+              <h2>Extra details (optional)</h2>
+              <p className="creator-helper-text">Add figures from YouTube Studio or Instagram Insights to improve the estimate.</p>
             </div>
 
             <div className="inf-field">
-              <label htmlFor="ca-views">Studio Median Views (last 10–15 posts)</label>
+              <label htmlFor="ca-views">Typical views on your last 10–15 posts</label>
               <input
                 id="ca-views"
                 type="number"
@@ -260,7 +345,7 @@ export function CreatorAudit({
 
             <div className="inf-field-row">
               <div className="inf-field">
-                <label htmlFor="ca-ret">Avg Retention %</label>
+                <label htmlFor="ca-ret">Average watch retention (%)</label>
                 <input
                   id="ca-ret"
                   type="number"
@@ -272,7 +357,7 @@ export function CreatorAudit({
                 />
               </div>
               <div className="inf-field">
-                <label htmlFor="ca-geo">Core Country %</label>
+                <label htmlFor="ca-geo">Viewers in your main country (%)</label>
                 <input
                   id="ca-geo"
                   type="number"
@@ -287,7 +372,7 @@ export function CreatorAudit({
 
             <button type="submit" className="rank-submit-btn" disabled={busy}>
               {busy ? <LoaderCircle size={15} className="spinning" /> : <Sparkles size={15} />}
-              <span>{busy ? 'Auditing Channel & Pricing…' : 'Audit My Channel & Rate Card'}</span>
+              <span>{busy ? 'Checking your channel…' : 'Check my channel and rates'}</span>
             </button>
           </form>
 
@@ -301,8 +386,8 @@ export function CreatorAudit({
             {busy ? (
               <div className="inf-empty-preview">
                 <LoaderCircle size={30} className="spinning" color="#dc2626" />
-                <h3>Auditing Channel & Sponsorship Rates…</h3>
-                <p>Fetching live channel metrics, benchmarking peers & discovering active niche brand sponsors.</p>
+                <h3>Checking your channel and rates…</h3>
+                <p>Looking up public channel details, comparing any creators you added, and finding related brand results.</p>
               </div>
             ) : report ? (
               <div className="inf-report-body">
@@ -318,25 +403,25 @@ export function CreatorAudit({
                       </h3>
                     </div>
                     <span className={`inf-verdict-badge ${healthClass(report.creator.health_tier)}`}>
-                      {report.creator.health_tier}
+                      {healthLabel(report.creator.health_tier)}
                     </span>
                   </div>
 
-                  <p className="inf-rec-split">{report.creator.health_summary}</p>
+                  <p className="inf-rec-split">{reachSummary(report.creator.health_tier, report.creator.view_to_follower_ratio)}</p>
 
                   <div className="ca-metrics-strip">
                     <div className="ca-stat-tile">
-                      <small>Followers / Subs</small>
+                        <small>Followers or subscribers</small>
                       <b>{fmtCompact(report.creator.followers)}</b>
-                      <span>{report.creator.followers_source.replace(/_/g, ' ')}</span>
+                      <span>{metricSourceLabel(report.creator.followers_source)}</span>
                     </div>
                     <div className="ca-stat-tile">
-                      <small>Median Views</small>
+                        <small>Typical views per post</small>
                       <b>{fmtCompact(report.creator.avg_views)}</b>
-                      <span>{report.creator.views_source.replace(/_/g, ' ')}</span>
+                      <span>{metricSourceLabel(report.creator.views_source)}</span>
                     </div>
                     <div className="ca-stat-tile">
-                      <small>View / Follower Ratio</small>
+                        <small>Views compared with followers</small>
                       <b>
                         {report.creator.view_to_follower_ratio !== null
                           ? `${report.creator.view_to_follower_ratio}%`
@@ -361,17 +446,15 @@ export function CreatorAudit({
                 {report.rate_card && (
                   <div className="inf-table-card">
                     <div className="inf-table-head">
-                      <h3>Fair Sponsorship Rate Card ({report.rate_card.niche_category.toUpperCase()} niche)</h3>
+                      <h3>Suggested sponsorship rates ({report.rate_card.niche_category})</h3>
                       <span>
-                        CPM Benchmark: {report.rate_card.cpm_benchmark_range} · Multiplier:{' '}
-                        {report.rate_card.multiplier_applied}x{' '}
-                        <em className="inf-assumption-tag">market estimate</em>
+                        Based on a typical cost-per-1,000-views range of {report.rate_card.cpm_benchmark_range}. These are estimates.
                       </span>
                     </div>
 
                     <div className="ca-rate-grid">
                       <div className="ca-rate-card">
-                        <small>Dedicated Video (Conservative → High)</small>
+                        <small>Dedicated video</small>
                         <b>{fmtMoney(report.rate_card.dedicated_video_mid, report.rate_card.currency)}</b>
                         <span>
                           Range: {fmtMoney(report.rate_card.dedicated_video_low, report.rate_card.currency)} –{' '}
@@ -381,17 +464,17 @@ export function CreatorAudit({
                       <div className="ca-rate-card">
                         <small>60s–90s Integrated Mention</small>
                         <b>{fmtMoney(report.rate_card.integrated_mention_mid, report.rate_card.currency)}</b>
-                        <span>~55% of dedicated rate</span>
+                        <span>One short brand mention inside a video</span>
                       </div>
                       <div className="ca-rate-card">
                         <small>YouTube Short / IG Reel</small>
                         <b>{fmtMoney(report.rate_card.shorts_or_reel_mid, report.rate_card.currency)}</b>
-                        <span>~40% of dedicated rate</span>
+                        <span>One YouTube Short or Instagram Reel</span>
                       </div>
                       <div className="ca-rate-card">
                         <small>Bundle (1 Video + 2 Shorts/Reels)</small>
                         <b>{fmtMoney(report.rate_card.bundle_package_mid, report.rate_card.currency)}</b>
-                        <span>Best conversion package</span>
+                        <span>One video plus two Shorts or Reels</span>
                       </div>
                     </div>
                   </div>
@@ -401,8 +484,8 @@ export function CreatorAudit({
                 {report.peer_benchmarks.length > 0 && (
                   <div className="inf-table-card">
                     <div className="inf-table-head">
-                      <h3>Peer Benchmark Comparison</h3>
-                      <span>See how your real view-to-follower ratio stacks up</span>
+                    <h3>Compare your channel with others</h3>
+                    <span>Compare public follower counts and typical views</span>
                     </div>
                     <div className="seo-table-wrap">
                       <table className="seo-table inf-table">
@@ -463,7 +546,7 @@ export function CreatorAudit({
 
                   <div className="inf-subbox">
                     <b>
-                      <ExternalLink size={13} /> Niche Sponsor Leads ({report.sponsor_leads.length})
+                      <ExternalLink size={13} /> Possible sponsors ({report.sponsor_leads.length})
                     </b>
                     {report.sponsor_leads.length > 0 ? (
                       <div className="inf-samples-list" style={{ marginTop: 6 }}>
@@ -519,42 +602,37 @@ export function CreatorAudit({
                 <div className="inf-empty-icon">
                   <Award size={24} color="#dc2626" />
                 </div>
-                <h3>Know Your Worth Before Pitching Brands</h3>
+                <h3>What you’ll get from your audit</h3>
                 <p>
-                  Built for Individual Creators — enter your YouTube or Instagram handle to audit your real reach,
-                  calculate fair sponsorship pricing, and find active brand sponsors.
+                  This tool is for individual creators who want to understand their reach and prepare for sponsorship
+                  conversations. It uses public channel information and any optional figures you provide.
                 </p>
 
                 <div className="inf-guide-grid">
                   <div className="inf-guide-tile">
-                    <b>1. Reach Health Audit</b>
-                    <small>See if platform algorithms are actively pushing your uploads</small>
+                    <b>Check your reach</b>
+                    <small>Compare typical views with your follower or subscriber count.</small>
                   </div>
                   <div className="inf-guide-tile">
-                    <b>2. Fair Rate Card (₹/$)</b>
-                    <small>Dedicated video, mention, Short/Reel & bundle rate estimates</small>
+                    <b>Estimate sponsorship rates</b>
+                    <small>See suggested ranges for videos, mentions, Shorts or Reels, and bundles.</small>
                   </div>
                   <div className="inf-guide-tile">
-                    <b>3. Peer Benchmarking</b>
-                    <small>Compare your real ratio side-by-side with 1–3 peer creators</small>
+                    <b>Compare similar creators</b>
+                    <small>Compare your public numbers with up to three channels you choose.</small>
                   </div>
                   <div className="inf-guide-tile">
-                    <b>4. Active Sponsor Leads</b>
-                    <small>Discover brands currently sponsoring creators in your niche</small>
+                    <b>Find possible sponsors</b>
+                    <small>See public web results for brands connected to your topic.</small>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="rank-submit-btn inf-preview-cta"
-                  onClick={() => void runAudit()}
-                >
-                  <Sparkles size={15} /> Run Sample Audit (@VenomsTech)
-                </button>
+                <p className="creator-next-step">Enter your channel handle in the form to get started.</p>
               </div>
             )}
           </div>
         </div>
+        )}
       </section>
     </main>
   );

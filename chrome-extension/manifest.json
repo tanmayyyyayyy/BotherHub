@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "BotherHub Signal Companion",
+  "version": "1.0.0",
+  "description": "Instant Truth Engagement on YouTube, Stock & Restock checks on Amazon, and live web/market signals from any tab.",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": [
+    "https://botherhub.onrender.com/*",
+    "http://127.0.0.1:8002/*",
+    "http://localhost:8002/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon.png",
+      "48": "icon.png",
+      "128": "icon.png"
+    }
+  },
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  }
+}
+

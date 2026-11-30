@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BotherHub Companion</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="ext-head">
+      <div class="ext-brand">
+        <img src="icon.png" alt="BotherHub" />
+        <div>
+          <b>BotherHub</b>
+          <small>Business + Personal Companion</small>
+        </div>
+      </div>
+      <select id="env-select" aria-label="Backend environment">
+        <option value="https://botherhub.onrender.com/api/v1">Live (Render)</option>
+        <option value="http://127.0.0.1:8002/api/v1">Local (:8002)</option>
+      </select>
+    </header>
+
+    <main class="ext-main">
+      <div id="context-card" class="ext-card">
+        <span class="ext-kicker">DETECTED PAGE</span>
+        <p id="page-summary">Reading current tab…</p>
+        <button id="context-action-btn" class="ext-btn-primary" type="button" disabled>
+          Analyze Current Page
+        </button>
+      </div>
+
+      <form id="quick-search-form" class="ext-search">
+        <input
+          id="quick-query"
+          type="text"
+          placeholder="Search news, price, or topic…"
+          required
+        />
+        <button type="submit">Go</button>
+      </form>
+
+      <div id="result-box" class="ext-result hidden"></div>
+    </main>
+
+    <footer class="ext-foot">
+      <a href="https://botherhub.onrender.com" target="_blank" rel="noreferrer">Open Full BotherHub App →</a>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>
+

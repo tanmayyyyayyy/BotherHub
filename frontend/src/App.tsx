@@ -427,6 +427,7 @@ export default function App() {
   const [, setAddingWatch] = useState(false);
   const [callLog, setCallLog] = useState<LoggedCall[] | null>(null);
   const [page, setPage] = useState<'home' | 'news' | 'research' | 'rank' | 'influencer' | 'creator' | 'alerts'>('home');
+  const [postAuthPage, setPostAuthPage] = useState<'home' | 'creator'>('home');
   const [research, setResearch] = useState<ResearchData | null>(null);
   const [researchBusy, setResearchBusy] = useState(false);
   const [researchError, setResearchError] = useState('');
@@ -513,21 +514,45 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    const detectRegion = (force = false) =>
+    const syncVpnCountry = async (region: RegionInfo, targetProfile: Profile | null) => {
+      if (
+        !region.country ||
+        region.country === 'unknown' ||
+        region.source === 'manual_override' ||
+        !targetProfile ||
+        targetProfile.country === region.country
+      ) {
+        return;
+      }
+      try {
+        const updated = await request<Profile>(`/profiles/${targetProfile.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ country: region.country }),
+        });
+        if (!active) return;
+        setProfile(updated);
+        setRegionCountry(updated.country);
+        notify(`Switched context to ${region.country_name || region.country.toUpperCase()} (network/VPN region).`);
+      } catch { }
+    };
+
+    const detectRegion = (force = false, targetProfile: Profile | null = null) =>
       request<RegionInfo>(`/region${force ? '?refresh=true' : ''}`)
         .then((region) => {
-          if (active) {
-            setDetectedRegion(region);
-            if (!localStorage.getItem('botherhub.profile')) {
-              setRegionCountry(region.country || 'unknown');
-            }
+          if (!active) return;
+          setDetectedRegion(region);
+          if (region.country && region.country !== 'unknown' && !localStorage.getItem('botherhub.profile')) {
+            setRegionCountry(region.country);
+          }
+          if (targetProfile) {
+            void syncVpnCountry(region, targetProfile);
           }
         })
         .catch(() => { });
     request<{ live_scrapingdog_configured: boolean }>('/health')
       .then((status) => setProviderReady(status.live_scrapingdog_configured))
       .catch(() => setProviderReady(false));
-    void detectRegion(false);
+    void detectRegion(true, null);
     const saved = localStorage.getItem('botherhub.profile');
     if (saved) {
       fetch(`${API}/profiles/${encodeURIComponent(saved)}/resume`, { method: 'POST' })
@@ -535,7 +560,7 @@ export default function App() {
           if (!active || localStorage.getItem('botherhub.profile') !== saved) return;
           if (response.status === 404) {
             localStorage.removeItem('botherhub.profile');
-            void detectRegion(false);
+            void detectRegion(true, null);
             return;
           }
           if (!response.ok) throw new Error('Could not restore your BotherHub feed.');
@@ -543,6 +568,7 @@ export default function App() {
           if (!active || localStorage.getItem('botherhub.profile') !== saved) return;
           setProfile(restored);
           setRegionCountry(restored.country);
+          void detectRegion(true, restored);
           if (savedResearch) {
             setResearch(savedResearch);
             setSearch(savedResearch.query);
@@ -622,11 +648,22 @@ export default function App() {
     window.setTimeout(() => setToast(''), 2600);
   };
 
-  const refreshRegion = async () => {
+  const refreshRegion = useCallback(async () => {
     setRegionRefreshing(true);
     try {
       const region = await request<RegionInfo>('/region?refresh=true');
       setDetectedRegion(region);
+      if (region.country && region.country !== 'unknown' && region.source !== 'manual_override') {
+        setRegionCountry(region.country);
+        if (profile && profile.country !== region.country) {
+          const updated = await request<Profile>(`/profiles/${profile.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ country: region.country }),
+          });
+          setProfile(updated);
+          notify(`Switched context to ${region.country_name || region.country.toUpperCase()} (network/VPN region).`);
+        }
+      }
       return region;
     } catch {
       notify('Could not refresh network region.');
@@ -634,7 +671,15 @@ export default function App() {
     } finally {
       setRegionRefreshing(false);
     }
-  };
+  }, [profile]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      void refreshRegion();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshRegion]);
 
   const runResearch = async (
     event?: FormEvent,
@@ -767,7 +812,7 @@ export default function App() {
     setError('');
     try {
       if (signingUp) {
-        const res = await request<{ user: { id: string; email: string }; profile: Profile }>('/auth/signup', {
+        const res = await request<{ user: { id: string; email: string }; profile: Profile; token: string }>('/auth/signup', {
           method: 'POST',
           body: JSON.stringify({
             email: cleanEmail,
@@ -776,26 +821,31 @@ export default function App() {
             language: 'en',
           }),
         });
+        localStorage.setItem('botherhub.authToken', res.token);
         localStorage.setItem('botherhub.profileId', res.profile.id);
+        localStorage.setItem('botherhub.authenticatedProfileId', res.profile.id);
         setProfile(res.profile);
         setAddingWatch(true);
         setEditingInterestsOnly(false);
         setSetupStep(1);
         setScreen('setup');
       } else {
-        const res = await request<{ user: { id: string; email: string }; profile: Profile }>('/auth/login', {
+        const res = await request<{ user: { id: string; email: string }; profile: Profile; token: string }>('/auth/login', {
           method: 'POST',
           body: JSON.stringify({
             email: cleanEmail,
             password,
           }),
         });
+        localStorage.setItem('botherhub.authToken', res.token);
         localStorage.setItem('botherhub.profileId', res.profile.id);
+        localStorage.setItem('botherhub.authenticatedProfileId', res.profile.id);
         setProfile(res.profile);
         setKind(res.profile.profile_type === 'individual' ? 'individual' : 'business');
         setRegionCountry(res.profile.country);
         setScreen('feed');
-        setPage('home');
+        setPage(postAuthPage);
+        setPostAuthPage('home');
       }
     } catch (e) {
       setLoginError(e instanceof Error ? e.message : 'Authentication failed.');
@@ -807,6 +857,8 @@ export default function App() {
   const exploreAsGuest = async () => {
     setBusy(true);
     setError('');
+    localStorage.removeItem('botherhub.authenticatedProfileId');
+    localStorage.removeItem('botherhub.authToken');
     try {
       const region = await request<{ country: string }>(`/region?country=${encodeURIComponent(regionCountry)}`);
       const labels: Record<string, string> = { in: 'India', us: 'United States', gb: 'United Kingdom', ca: 'Canada', au: 'Australia', sg: 'Singapore', ae: 'UAE' };
@@ -916,7 +968,8 @@ export default function App() {
       setAddingWatch(false);
       setEditingInterestsOnly(false);
       setScreen('feed');
-      setPage('home');
+      setPage(postAuthPage);
+      setPostAuthPage('home');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save your setup.');
     } finally {
@@ -956,7 +1009,17 @@ export default function App() {
   };
 
   const signOut = () => {
+    const authToken = localStorage.getItem('botherhub.authToken');
+    if (authToken) {
+      void request('/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => {});
+    }
     localStorage.removeItem('botherhub.profile');
+    localStorage.removeItem('botherhub.profileId');
+    localStorage.removeItem('botherhub.authenticatedProfileId');
+    localStorage.removeItem('botherhub.authToken');
     setProfile(null);
     setScreen('login');
     setStories([]);
@@ -1499,6 +1562,17 @@ export default function App() {
         <CreatorAudit
           apiBase={API}
           profileId={profile?.id}
+          isAuthenticated={Boolean(
+            profile &&
+              localStorage.getItem('botherhub.authenticatedProfileId') === profile.id &&
+              localStorage.getItem('botherhub.authToken')
+          )}
+          onRequireLogin={(createAccount) => {
+            setPostAuthPage('creator');
+            setSigningUp(createAccount);
+            setLoginError('');
+            setScreen('login');
+          }}
           onSwitchLens={(nextType) => void switchProfileLens(nextType)}
         />
       ) : page === 'research' ? (
