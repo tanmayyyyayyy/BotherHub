@@ -113,6 +113,8 @@ Only compute features that the validated adapter actually supplies. Return raw i
 
 These are **v0 defaults for the hackathon**, not trained or research-calibrated weights. Use weighted average over non-null applicable terms, but impose minimum data coverage. Weights are per objective and versioned in config; the event detail shows the contribution of every term.
 
+**Implementation status (current code):** the backend currently uses the same objective weight table but serializes formula version `priority_v0.2`. `rel` and `user_fit` now derive from observed title/snippet/domain overlap with the watched entity, watch topic, saved interests/entities, and objective terms; profile ownership alone is not a relevance match. The API exposes `context_match`, `why_ranked`, nullable features, and coverage. Velocity/reach remain null because current adapters do not provide comparable audience metrics or a defensible baseline. `source_count` defaults to one origin for a single observation; the app does not claim independent corroboration. Treat the formulas below as the broader proposed design; only the current-code subset is implemented.
+
 ```text
 priority = 100 * Σ(w_i * x_i) / Σ(w_i for non-null x_i)
 coverage = Σ(w_i for non-null x_i) / Σ(w_i for applicable x_i)
@@ -296,7 +298,7 @@ Example rank object:
   "evidence_score": 72.5,
   "evidence_label": "heuristic",
   "coverage": 0.78,
-  "formula_version": "priority_v0.1",
+  "formula_version": "priority_v0.2",
   "objective": "business_competitor",
   "features": {"rel": 1.0, "change": 0.72, "vel": null, "reach": null, "spread": 0.5, "fresh": 0.95, "source_quality": 1.0, "user_fit": 0.9},
   "weights_used": {"rel": 0.22, "change": 0.18, "spread": 0.10, "fresh": 0.08, "source_quality": 0.12, "user_fit": 0.22},

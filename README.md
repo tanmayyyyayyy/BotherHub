@@ -29,6 +29,7 @@ Open the Vite URL printed in the terminal. API docs are at `http://localhost:800
 ## Product docs
 
 - [Implementation report](IMPLEMENTATION_REPORT.md): shipped features, verification, and known limits.
+- [Roadmap status](ROADMAP_STATUS.md): which parts of the Web Intelligence OS vision are live, partial, or still need data integrations.
 - [Engine blueprint](BOTHERHUB_ENGINE_BLUEPRINT.md): scoring, detection, evidence, and architecture plan.
 - [Product requirements](PRODUCT.md): audience, positioning, visual and evidence principles.
 - [Product blueprint (DOCX)](BotherHub%20Product%20Blueprint.docx): shareable product document.

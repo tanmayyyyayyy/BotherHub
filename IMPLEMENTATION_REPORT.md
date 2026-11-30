@@ -30,6 +30,15 @@
 
 - Product requirements, engine/system blueprint, shareable DOCX blueprint, setup instructions, and this implementation report.
 
+## Latest roadmap-aligned improvements
+
+- Corrected relevance ranking so owning a watch no longer automatically makes every result relevant; entity, topic, interests, objective and freshness are exposed as score factors.
+- Added “Bother Score” explanation in story detail with context factors, score version, evidence coverage and a clear non-probability label.
+- Added an observed-event → possible-effect → next-signal ripple chain, with hypotheses visibly separated from observations.
+- Added an explicit note when an event has only one attached source and no independent corroboration.
+- Added a two-observation product price comparison in Rewind when both captured prices and currencies are comparable; it does not claim an all-time low or recommend buying.
+- Added live-search demo shortcuts for market/company movement, emerging topics, and product/review research. They use connected APIs and do not substitute synthetic live results.
+
 ## Verification performed
 
 - Frontend TypeScript/Vite production build passed with `npm run build`.
