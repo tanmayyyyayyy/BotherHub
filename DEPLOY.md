@@ -16,8 +16,9 @@ App runs on `http://localhost:8000` with persistent SQLite storage in the `bothe
 
 ## 3. Option B — Render (1-Click Blueprint)
 1. Push this repo to GitHub.
-2. In Render, choose **New → Blueprint** and select this repository (`render.yaml` is pre-configured with a 1 GB persistent disk).
+2. In Render, choose **New → Blueprint** and select this repository. The blueprint uses Render's Free web service plan and does not attach paid persistent storage.
 3. Enter your `SCRAPINGDOG_API_KEY` in the Render environment prompt and deploy.
+4. Free instances sleep after inactivity and their local files are ephemeral. This app's SQLite demo data will be lost after a restart, spin-down, or redeploy. Keep this deployment for demos; persistent production data requires a paid disk or an external database.
 
 ## 4. Option C — Bare-Metal / Linux Server (No Docker)
 ```bash
