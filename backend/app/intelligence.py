@@ -1359,7 +1359,7 @@ def discover_category_creators(
             "platform": plat,
             "category": meta["label"],
             "tier": item.get("tier") or "Live Match",
-            "estimated_fee": item.get("estimated_fee") or 180000,
+            "estimated_fee": None,
             "why_shortlisted": item.get("why_shortlisted") or f"Live {meta['label']} creator match",
             "discovery_source": "live_search",
             "profile_url": item.get("profile_url"),
@@ -1387,7 +1387,7 @@ def discover_category_creators(
             "platform": plat,
             "category": meta["label"],
             "tier": tier,
-            "estimated_fee": est_fee,
+            "estimated_fee": None,
             "why_shortlisted": why,
             "discovery_source": "category_directory",
             "profile_url": default_url,
@@ -1405,4 +1405,164 @@ def discover_category_creators(
             {"key": k, "label": v["label"], "default_product": v["default_product"], "default_audience": v["default_audience"]}
             for k, v in INFLUENCER_CATEGORY_META.items()
         ],
+    }
+
+
+_BUYER_INTENT_RE = re.compile(
+    r"\b(price|link|buy|buying|bought|worth|kaha|kitne|cost|discount|code|coupon|amazon|flipkart|order|recommend|better than|vs|compare|quality|battery|review|use kar|lounge|lelu|lena chahiye)\b",
+    re.IGNORECASE,
+)
+_SPAM_BOT_RE = re.compile(
+    r"(telegram|whatsapp|dm me|sub4sub|sub 4 sub|check my channel|free money|crypto|forex|earn \$|click here|http://|https://)",
+    re.IGNORECASE,
+)
+_GENERIC_LOW_EFFORT = {"first", "1st", "nice", "good", "op", "wow", "best", "love", "super", "osm", "cool", "fire", "hi", "hello"}
+
+
+def compute_truth_engagement(
+    video_stats: dict | None,
+    comments: list[dict] | None,
+    *,
+    handle: str | None = None,
+    video_url: str | None = None,
+) -> dict:
+    """Audit real vs bot/passive engagement from live YouTube video stats and comments."""
+    vs = video_stats or {}
+    views = parse_compact_metric(vs.get("views"))
+    likes = parse_compact_metric(vs.get("likes"))
+    comment_count = parse_compact_metric(vs.get("comment_count"))
+
+    eng_rate_pct = None
+    like_ratio_pct = None
+    comment_ratio_pct = None
+    if views and views > 0:
+        if likes is not None:
+            like_ratio_pct = round((likes / views) * 100.0, 2)
+        if comment_count is not None:
+            comment_ratio_pct = round((comment_count / views) * 100.0, 3)
+        if likes is not None or comment_count is not None:
+            eng_rate_pct = round((((likes or 0) + (comment_count or 0)) / views) * 100.0, 2)
+
+    clean_comments = [c for c in (comments or []) if isinstance(c, dict) and (c.get("text") or "").strip()]
+    total_sampled = len(clean_comments)
+
+    seen_norm: dict[str, int] = {}
+    for c in clean_comments:
+        norm = re.sub(r"\s+", " ", c["text"].strip().lower())
+        seen_norm[norm] = seen_norm.get(norm, 0) + 1
+
+    buyer_intent_hits: list[dict] = []
+    spam_hits: list[dict] = []
+    genuine_count = 0
+
+    for c in clean_comments:
+        txt = c["text"].strip()
+        norm = re.sub(r"\s+", " ", txt.lower())
+        words = re.findall(r"[a-zA-Z0-9]+", txt)
+        is_dup = seen_norm.get(norm, 0) > 1
+        is_spam = bool(_SPAM_BOT_RE.search(txt)) or is_dup or (len(words) <= 1 and norm in _GENERIC_LOW_EFFORT) or len(words) == 0
+
+        if is_spam:
+            spam_hits.append({"author": c.get("author") or "User", "text": txt[:140]})
+            continue
+
+        has_intent = bool(_BUYER_INTENT_RE.search(txt)) or "?" in txt
+        if has_intent:
+            buyer_intent_hits.append({"author": c.get("author") or "User", "text": txt[:180]})
+
+        if len(words) >= 4 or has_intent:
+            genuine_count += 1
+
+    if total_sampled == 0 and views is None:
+        return {
+            "handle": handle,
+            "video_title": vs.get("title"),
+            "video_url": video_url or vs.get("link"),
+            "truth_score": None,
+            "verdict": "Insufficient Data",
+            "honesty_note": "Could not fetch live video metrics or comments. Provide a valid YouTube video URL or handle with public videos.",
+            "metrics": {
+                "views": None,
+                "likes": None,
+                "comment_count": None,
+                "engagement_rate_pct": None,
+                "like_to_view_pct": None,
+                "comment_to_view_pct": None,
+            },
+            "comment_audit": {
+                "sampled_count": 0,
+                "genuine_discussion_pct": None,
+                "buyer_intent_pct": None,
+                "bot_spam_pct": None,
+                "top_buyer_intent_comments": [],
+                "flagged_spam_examples": [],
+            },
+        }
+
+    genuine_pct = round((genuine_count / total_sampled) * 100.0, 1) if total_sampled > 0 else None
+    buyer_intent_pct = round((len(buyer_intent_hits) / total_sampled) * 100.0, 1) if total_sampled > 0 else None
+    bot_spam_pct = round((len(spam_hits) / total_sampled) * 100.0, 1) if total_sampled > 0 else None
+
+    score = 0.0
+    # 1. Engagement rate health (up to 35 pts; 4%+ total engagement or 3%+ likes is strong)
+    if eng_rate_pct is not None:
+        score += min(35.0, (eng_rate_pct / 4.5) * 35.0)
+    elif like_ratio_pct is not None:
+        score += min(30.0, (like_ratio_pct / 4.0) * 30.0)
+    elif total_sampled > 0:
+        score += 18.0  # baseline if only comments were returned
+
+    # 2. Genuine human discussion (up to 40 pts)
+    if genuine_pct is not None:
+        score += min(40.0, (genuine_pct / 75.0) * 40.0)
+
+    # 3. Buyer-intent comments (up to 25 pts; 15%+ buyer intent is very high)
+    if buyer_intent_pct is not None:
+        score += min(25.0, (buyer_intent_pct / 20.0) * 25.0)
+
+    # 4. Bot/spam penalty
+    if bot_spam_pct is not None and bot_spam_pct > 15.0:
+        score -= min(30.0, (bot_spam_pct - 15.0) * 0.8)
+
+    truth_score = max(0, min(100, int(round(score))))
+    if truth_score >= 75:
+        verdict = "Verified Organic Engagement"
+    elif truth_score >= 55:
+        verdict = "Healthy Real Engagement"
+    elif truth_score >= 35:
+        verdict = "Passive / Low-Depth Engagement"
+    else:
+        verdict = "Suspicious / Bot-Heavy Risk"
+
+    notes = []
+    if buyer_intent_pct is not None:
+        notes.append(f"{buyer_intent_pct}% of sampled comments show real buyer intent or product questions.")
+    if bot_spam_pct is not None and bot_spam_pct >= 25.0:
+        notes.append(f"Warning: {bot_spam_pct}% of sampled comments look like low-effort/duplicate/bot spam.")
+    if like_ratio_pct is not None and like_ratio_pct < 1.0 and views and views > 50_000:
+        notes.append(f"Low like-to-view ratio ({like_ratio_pct}%) suggests passive or promoted views.")
+
+    return {
+        "handle": handle,
+        "video_title": vs.get("title"),
+        "video_url": video_url or vs.get("link"),
+        "truth_score": truth_score,
+        "verdict": verdict,
+        "honesty_note": " ".join(notes) if notes else "Computed from live YouTube video stats and sampled public comments.",
+        "metrics": {
+            "views": views,
+            "likes": likes,
+            "comment_count": comment_count,
+            "engagement_rate_pct": eng_rate_pct,
+            "like_to_view_pct": like_ratio_pct,
+            "comment_to_view_pct": comment_ratio_pct,
+        },
+        "comment_audit": {
+            "sampled_count": total_sampled,
+            "genuine_discussion_pct": genuine_pct,
+            "buyer_intent_pct": buyer_intent_pct,
+            "bot_spam_pct": bot_spam_pct,
+            "top_buyer_intent_comments": buyer_intent_hits[:4],
+            "flagged_spam_examples": spam_hits[:3],
+        },
     }

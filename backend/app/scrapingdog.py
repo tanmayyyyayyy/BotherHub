@@ -34,6 +34,8 @@ PROVIDERS = {
     "x_profile": {"endpoint": "/x/profile", "credits": 5, "label": "X Profile"},
     "youtube_search": {"endpoint": "/youtube/search", "credits": 5, "label": "Social Signals (YouTube)"},
     "youtube_channel": {"endpoint": "/youtube/channel", "credits": 5, "label": "YouTube Channel"},
+    "youtube_video": {"endpoint": "/youtube/video", "credits": 5, "label": "YouTube Video"},
+    "youtube_comments": {"endpoint": "/youtube/comments", "credits": 5, "label": "YouTube Comments"},
     "instagram_profile": {"endpoint": "/instagram/profile", "credits": 5, "label": "Instagram Profile"},
     "bing_search": {"endpoint": "/bing/search", "credits": 5, "label": "Bing Search"},
     "duckduckgo_search": {"endpoint": "/duckduckgo/search", "credits": 5, "label": "DuckDuckGo Search"},
@@ -41,19 +43,19 @@ PROVIDERS = {
 }
 
 CAPABILITY_REGISTRY = {
-    "web": {"signal": "news_and_web", "providers": ["google_search", "google_news"], "fallback": ["google_search"]},
-    "ai_search": {"signal": "ai_vs_serp", "providers": ["google_search", "google_ai_mode", "google_news"], "fallback": ["google_search"]},
-    "comparison": {"signal": "entity_comparison", "providers": ["google_search", "google_news"], "fallback": ["google_search"]},
-    "business": {"signal": "business_and_hiring", "providers": ["google_search", "google_news", "google_jobs"], "fallback": ["google_search"]},
-    "company_intel": {"signal": "company_360", "providers": ["linkedin_company", "linkedin_jobs", "google_ads_transparency", "google_patents", "google_finance"], "fallback": ["google_search"]},
-    "seo": {"signal": "serp_competitors", "providers": ["google_search"], "fallback": []},
+    "web": {"signal": "news_and_web", "providers": ["google_search", "google_news"], "fallback": ["yahoo_search", "bing_search"]},
+    "ai_search": {"signal": "ai_vs_serp", "providers": ["google_search", "google_ai_mode", "google_news"], "fallback": ["yahoo_search"]},
+    "comparison": {"signal": "entity_comparison", "providers": ["google_search", "google_news"], "fallback": ["yahoo_search"]},
+    "business": {"signal": "business_and_hiring", "providers": ["google_search", "google_news", "google_jobs"], "fallback": ["google_news", "yahoo_search"]},
+    "company_intel": {"signal": "company_360", "providers": ["linkedin_company", "linkedin_jobs", "google_ads_transparency", "google_patents", "google_finance"], "fallback": ["yahoo_search"]},
+    "seo": {"signal": "serp_competitors", "providers": ["google_search"], "fallback": ["yahoo_search"]},
     "trends": {"signal": "trend_movement", "providers": ["google_trends", "google_trends_autocomplete", "google_search"], "fallback": ["google_news"]},
-    "keyword_rank": {"signal": "serp_rank_check", "providers": ["google_search"], "fallback": []},
-    "products": {"signal": "product_pricing", "providers": ["amazon_search", "amazon_product", "amazon_offers", "google_shopping"], "fallback": ["google_shopping"]},
-    "amazon_asin": {"signal": "product_exact", "providers": ["amazon_product", "amazon_offers"], "fallback": ["google_shopping"]},
-    "jobs": {"signal": "hiring_signals", "providers": ["google_jobs", "linkedin_jobs", "google_search"], "fallback": ["google_search"]},
-    "local": {"signal": "local_places", "providers": ["google_maps"], "fallback": ["google_search"]},
-    "keywords": {"signal": "keyword_serp", "providers": ["google_search", "bing_search", "duckduckgo_search", "yahoo_search"], "fallback": ["google_search"]},
+    "keyword_rank": {"signal": "serp_rank_check", "providers": ["google_search"], "fallback": ["yahoo_search"]},
+    "products": {"signal": "product_pricing", "providers": ["amazon_search", "amazon_product", "amazon_offers", "google_shopping"], "fallback": ["amazon_search"]},
+    "amazon_asin": {"signal": "product_exact", "providers": ["amazon_product", "amazon_offers"], "fallback": ["amazon_search"]},
+    "jobs": {"signal": "hiring_signals", "providers": ["google_jobs", "linkedin_jobs", "google_search"], "fallback": ["google_jobs"]},
+    "local": {"signal": "local_places", "providers": ["google_maps"], "fallback": ["yahoo_search"]},
+    "keywords": {"signal": "keyword_serp", "providers": ["google_search", "bing_search", "yahoo_search"], "fallback": ["yahoo_search"]},
     "convergence": {"signal": "multi_signal_convergence", "providers": ["google_search", "google_ai_mode", "google_news", "google_ads_transparency", "linkedin_company", "linkedin_jobs", "google_patents", "google_finance", "x_profile", "youtube_search", "google_play"], "fallback": ["google_search"]},
     "influencer_eval": {"signal": "creator_performance", "providers": ["youtube_channel", "youtube_search", "instagram_profile"], "fallback": ["google_search"]},
 }
@@ -80,6 +82,16 @@ def _amazon_domain(norm_country):
 def _slugify(value):
     clean = re.sub(r"[^a-z0-9-]+", "-", (value or "").strip().lower()).strip("-")
     return clean or "company"
+
+
+def extract_youtube_video_id(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", text):
+        return text
+    m = re.search(r"(?:v=|youtu\.be/|/shorts/|/embed/)([A-Za-z0-9_-]{11})", text)
+    return m.group(1) if m else None
 
 
 def _flatten_text_blocks(blocks):
@@ -155,6 +167,11 @@ def _params(adapter, query, country, language, watch):
         if not raw_cid.startswith(("@", "UC")):
             raw_cid = "@" + re.sub(r"[^A-Za-z0-9_.-]", "", raw_cid)
         params = {"channel_id": raw_cid}
+    elif adapter in ("youtube_video", "youtube_comments"):
+        vid = extract_youtube_video_id((watch or {}).get("video_id") or query)
+        if not vid:
+            raise ProviderError(f"{PROVIDERS[adapter]['label']} requires a valid YouTube video URL or 11-character ID")
+        params = {"v": vid}
     elif adapter == "instagram_profile":
         uname = str((watch or {}).get("username") or query).strip().lstrip("@")
         if uname.startswith("http"):
@@ -568,6 +585,37 @@ def _extract(adapter, data, query, country):
             "description": about.get("description") or ch.get("description") or "",
             "social_signal": True,
         }]
+    if adapter == "youtube_video":
+        vid_info = data.get("video_results") if isinstance(data.get("video_results"), dict) else data
+        if not isinstance(vid_info, dict) or not (vid_info.get("title") or vid_info.get("views") is not None or vid_info.get("likes") is not None):
+            return []
+        vid_id = extract_youtube_video_id(query) or vid_info.get("id") or ""
+        return [{
+            "title": vid_info.get("title") or query,
+            "link": vid_info.get("link") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else ""),
+            "views": vid_info.get("views") or vid_info.get("view_count"),
+            "likes": vid_info.get("likes") or vid_info.get("like_count"),
+            "comment_count": vid_info.get("comment_count") or vid_info.get("comments_count"),
+            "published_date": vid_info.get("published_date") or vid_info.get("date"),
+            "snippet": vid_info.get("description") or "",
+            "social_signal": True,
+        }]
+    if adapter == "youtube_comments":
+        raw_comments = data.get("comments") or data.get("comments_results") or (data if isinstance(data, list) else [])
+        out = []
+        for c in raw_comments[:60] if isinstance(raw_comments, list) else []:
+            if not isinstance(c, dict):
+                continue
+            txt = (c.get("comment") or c.get("text") or c.get("content") or "").strip()
+            if not txt:
+                continue
+            out.append({
+                "text": txt,
+                "author": c.get("author") or c.get("author_name") or "",
+                "likes": c.get("likes") or c.get("votes") or 0,
+                "published_time": c.get("published_time") or c.get("date") or "",
+            })
+        return out
     if adapter == "instagram_profile":
         if not (data.get("username") or data.get("full_name") or data.get("followers_count") is not None):
             return []

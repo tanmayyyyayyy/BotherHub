@@ -106,7 +106,8 @@ class ResearchRouteTests(unittest.TestCase):
             "google_search", "google_ai_mode", "google_news", "google_trends", "google_trends_autocomplete",
             "google_shopping", "google_jobs", "google_ads_transparency", "google_finance", "google_patents",
             "google_play", "amazon_search", "amazon_product", "amazon_offers", "google_maps",
-            "linkedin_company", "linkedin_jobs", "x_profile", "youtube_search", "youtube_channel", "instagram_profile",
+            "linkedin_company", "linkedin_jobs", "x_profile", "youtube_search", "youtube_channel",
+            "youtube_video", "youtube_comments", "instagram_profile",
             "bing_search", "duckduckgo_search", "yahoo_search",
         }
         self.assertEqual({item["id"] for item in data["providers"]}, expected_core)
@@ -264,6 +265,41 @@ class ResearchRouteTests(unittest.TestCase):
         self.assertEqual(data["sources"][0]["engines"], ["google_search"])
         yahoo_engine = next(engine for engine in data["engines"] if engine["adapter"] == "yahoo_search")
         self.assertEqual(yahoo_engine["error"], "Yahoo unavailable")
+
+    @patch("app.main.search")
+    def test_product_stock_check_detects_low_stock_and_out_of_stock(self, search):
+        def fake_low(adapter, *_args):
+            return ("/amazon/product", {}, 1, 10, 200, [{
+                "title": "Sony WH-1000XM5",
+                "asin": "B09XS7JWHH",
+                "price": "₹29,990",
+                "availability_status": "Only 2 left in stock - order soon.",
+                "seller": "Appario Retail",
+            }])
+
+        search.side_effect = fake_low
+        res_low = self.client.post("/api/v1/products/stock-check", json={
+            "profile_id": self.profile_id,
+            "query_or_url": "https://www.amazon.in/dp/B09XS7JWHH",
+        })
+        self.assertEqual(res_low.status_code, 200)
+        self.assertEqual(res_low.json()["availability"], "low_stock")
+        self.assertEqual(res_low.json()["asin"], "B09XS7JWHH")
+
+        def fake_oos(adapter, *_args):
+            return ("/amazon/product", {}, 1, 10, 200, [{
+                "title": "Sony WH-1000XM5",
+                "asin": "B09XS7JWHH",
+                "availability_status": "Currently unavailable.",
+            }])
+
+        search.side_effect = fake_oos
+        res_oos = self.client.post("/api/v1/products/stock-check", json={
+            "profile_id": self.profile_id,
+            "query_or_url": "B09XS7JWHH",
+        })
+        self.assertEqual(res_oos.status_code, 200)
+        self.assertEqual(res_oos.json()["availability"], "out_of_stock")
 
 
 if __name__ == "__main__":

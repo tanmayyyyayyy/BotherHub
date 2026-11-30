@@ -302,3 +302,41 @@ class InfluencerEvaluatorTests(unittest.TestCase):
         self.assertEqual(ok_login.status_code, 200)
         self.assertEqual(ok_login.json()["profile"]["id"], signup_body["profile"]["id"])
 
+    def test_truth_engagement_route_organic_vs_spam(self):
+        prof = self.client.post(
+            "/api/v1/profiles",
+            json={"label": "Truth Tester", "profile_type": "business", "objective": "business"},
+        ).json()
+
+        def fake_search(adapter, query, *args, **kwargs):
+            if adapter == "youtube_video":
+                return ("/youtube/video", {}, 5, "mock", 200, [{
+                    "title": "Honest Gaming Earbuds Review",
+                    "link": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    "views": 100000,
+                    "likes": 4500,
+                    "comment_count": 420,
+                }])
+            if adapter == "youtube_comments":
+                return ("/youtube/comments", {}, 5, "mock", 200, [
+                    {"author": "Rohan", "text": "What is the price of these earbuds and where is the Amazon link?"},
+                    {"author": "Ananya", "text": "Is the mic quality worth it for BGMI and calls?"},
+                    {"author": "Vikram", "text": "Bought this after your last review, battery life is solid!"},
+                    {"author": "Bot1", "text": "first"},
+                ])
+            return ("/google", {}, 5, "mock", 200, [])
+
+        with patch("app.main.search", side_effect=fake_search):
+            res = self.client.post("/api/v1/creators/truth-engagement", json={
+                "profile_id": prof["id"],
+                "handle": "@VenomsTech",
+                "video_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            })
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertGreaterEqual(body["truth_score"], 75)
+        self.assertEqual(body["verdict"], "Verified Organic Engagement")
+        self.assertEqual(body["metrics"]["engagement_rate_pct"], 4.92)
+        self.assertGreater(body["comment_audit"]["buyer_intent_pct"], 50.0)
+        self.assertEqual(len(body["comment_audit"]["top_buyer_intent_comments"]), 3)
+

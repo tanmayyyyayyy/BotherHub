@@ -24,7 +24,7 @@ from .db import dumps, init_db, loads, transaction
 from .intelligence import (
     COUNTRY_META, STOPWORDS, audit_creator_brand, build_personalization_context, classify_news_category,
     compute_ai_search_intelligence, compute_customer_pain_intelligence, compute_linkedin_intelligence,
-    compute_signal_convergence, detect_research_intent, discover_category_creators, evaluate_influencers,
+    compute_signal_convergence, compute_truth_engagement, detect_research_intent, discover_category_creators, evaluate_influencers,
     generate_ripple_brief, meaningful_terms, parse_compact_metric, resolve_network_region, root_domain,
     synthesize_research, to_unified_signal,
 )
@@ -263,6 +263,19 @@ def display_money(minor, currency):
     return f"{symbol}{minor / 100:,.2f}"
 
 
+def _normalize_availability(raw: str | None) -> str:
+    txt = clean_text(raw, 120).lower()
+    if not txt:
+        return "unknown"
+    if any(x in txt for x in ("out of stock", "unavailable", "temporarily out", "sold out", "not available")):
+        return "out_of_stock"
+    if any(x in txt for x in ("left in stock", "low stock", "few left", "order soon", "limited stock")) or re.search(r"\bonly\s+\d+\s+left\b", txt):
+        return "low_stock"
+    if "in stock" in txt or txt == "available":
+        return "in_stock"
+    return "unknown"
+
+
 def normalize_result(item, watch, provenance, adapter):
     if adapter == "amazon_product":
         asin = extract_asin(watch["anchor"]) or clean_text(item.get("asin"), 20)
@@ -281,8 +294,7 @@ def normalize_result(item, watch, provenance, adapter):
     price_minor, currency = parse_money(raw_price, item.get("price_symbol")) if adapter in {"amazon_product", "google_shopping"} else (None, None)
     if adapter == "google_shopping" and currency is None:
         currency = {"in": "INR", "us": "USD", "gb": "GBP"}.get(watch["country"].lower())
-    raw_availability = clean_text(item.get("availability_status"), 100).lower() if adapter == "amazon_product" else ""
-    availability = "in_stock" if raw_availability == "in stock" or raw_availability == "available" else "out_of_stock" if any(x in raw_availability for x in ("out of stock", "unavailable", "temporarily out")) else "unknown"
+    availability = _normalize_availability(item.get("availability_status")) if adapter == "amazon_product" else "unknown"
     if adapter == "amazon_product":
         snippet = clean_text(" ".join([str(item.get("price") or ""), str(item.get("availability_status") or "")]), 500)
     elif adapter == "google_shopping":
@@ -459,6 +471,11 @@ def research(body: ResearchCreate):
     with ThreadPoolExecutor(max_workers=max(1, len(engines))) as pool:
         engine_rows = list(pool.map(fetch_engine, engines))
 
+    # Graceful fallback for Google Search (70.7% live rate) -> Yahoo Search (96.8% live rate).
+    g_row = next((r for r in engine_rows if r["adapter"] == "google_search"), None)
+    if g_row and g_row["error"] and not any(r["adapter"] == "yahoo_search" for r in engine_rows):
+        engine_rows.append(fetch_engine("yahoo_search"))
+
     # Graceful fallback for Google Trends -> Search + News + Trends Topic Suggestions without fabricating series.
     trends_row = next((r for r in engine_rows if r["adapter"] == "google_trends"), None)
     if trends_row and (trends_row["error"] or trends_row["result_count"] == 0):
@@ -482,6 +499,10 @@ def research(body: ResearchCreate):
                     break
             if discovered_asin:
                 engine_rows.append(fetch_engine("amazon_product", override_watch={"anchor": discovered_asin}))
+
+    # If Amazon already returned live products, drop noisy Google Shopping errors so the UI stays clean.
+    if detected_intent == "products" and any(r["adapter"] == "amazon_search" and r["result_count"] > 0 for r in engine_rows):
+        engine_rows = [r for r in engine_rows if not (r["adapter"] == "google_shopping" and r["error"])]
 
     keyword_pattern = r"[^\W_]+"
     phrase = " ".join(re.findall(keyword_pattern, body.query.casefold()))
@@ -543,7 +564,11 @@ def research(body: ResearchCreate):
                          "snippet": snippet,
                          "domain": urlparse(url).hostname or "", "published_at": item.get("date") or item.get("published_at"),
                          "observed_at": observed_at, "engines": entry["engines"] if entry else [], "price": item.get("price") or item.get("extracted_price"),
-                         "availability": item.get("availability") or item.get("availability_status"), "seller": item.get("seller") or item.get("source"),
+                         "availability": item.get("availability") or item.get("availability_status"),
+                         "stock_state": _normalize_availability(item.get("availability") or item.get("availability_status")),
+                         "availability_text": clean_text(item.get("availability_status") or item.get("availability"), 120),
+                         "asin": item.get("asin") or extract_asin(url),
+                         "seller": item.get("seller") or item.get("source"),
                          "asin": item_asin, "provider_label": provider_label,
                          "rating": item.get("rating"), "reviews": item.get("reviews"),
                          "address": item.get("address"), "phone": item.get("phone"), "open_state": item.get("open_state"),
@@ -558,7 +583,13 @@ def research(body: ResearchCreate):
                     entry["keyword_match"] = match
                 merged[canonical] = entry
             elif engine["adapter"] == "amazon_product":
-                entry["availability"] = item.get("availability") or item.get("availability_status") or entry.get("availability")
+                raw_av = item.get("availability") or item.get("availability_status")
+                if raw_av:
+                    entry["availability"] = raw_av
+                    entry["stock_state"] = _normalize_availability(raw_av)
+                    entry["availability_text"] = clean_text(raw_av, 120) or entry.get("availability_text")
+                if item.get("asin") or extract_asin(url):
+                    entry["asin"] = entry.get("asin") or item.get("asin") or extract_asin(url)
                 entry["price"] = item.get("price") or entry.get("price")
                 entry["seller"] = item.get("seller") or entry.get("seller")
                 entry["rating"] = item.get("rating") or entry.get("rating")
@@ -1046,8 +1077,8 @@ def _execute_scan_inner(scan_id, profile_id, mode, watch_data, scan_started):
                                 VALUES (?,?,?) ON CONFLICT(watch_id,provenance) DO UPDATE SET condition_state=excluded.condition_state""",
                                 (watch["id"], provenance, "fired" if is_below else "armed"))
                         elif adapter == "amazon_product" and condition.get("type") == "restocked":
-                            condition_hit = bool(prior and prior["prior_availability"] == "out_of_stock" and obs["availability"] == "in_stock" and state != "fired")
-                            next_state = "armed" if obs["availability"] == "out_of_stock" else "fired" if condition_hit else state
+                            condition_hit = bool(prior and prior["prior_availability"] in ("out_of_stock", "low_stock") and obs["availability"] == "in_stock" and state != "fired")
+                            next_state = "armed" if obs["availability"] in ("out_of_stock", "low_stock") else "fired" if condition_hit else state
                             db.execute("""INSERT INTO watch_condition_states(watch_id,provenance,condition_state,last_availability)
                                 VALUES (?,?,?,?) ON CONFLICT(watch_id,provenance) DO UPDATE SET
                                 condition_state=excluded.condition_state,last_availability=excluded.last_availability""",
@@ -1770,6 +1801,13 @@ def _fetch_creator_live_stats(
                 result["recent_captions"] = r0.get("recent_captions") or []
                 result["avatar"] = r0.get("avatar")
                 result["is_verified"] = r0.get("is_verified")
+                ig_parts = []
+                if r0.get("avg_likes") is not None:
+                    ig_parts.append(f"Avg likes: {int(r0['avg_likes']):,}")
+                if r0.get("avg_comments") is not None:
+                    ig_parts.append(f"Avg comments: {int(r0['avg_comments']):,}")
+                if ig_parts and not result.get("engagement_note"):
+                    result["engagement_note"] = " · ".join(ig_parts)
         except ProviderError as exc:
             logger.warning("instagram_profile failed for %s: %s", handle_clean, exc)
 
@@ -1927,3 +1965,129 @@ def audit_creator_route(body: CreatorAuditRequest):
         retention_pct=body.retention_pct,
         core_audience_pct=body.core_audience_pct,
     )
+
+
+class TruthEngagementRequest(BaseModel):
+    profile_id: str
+    handle: str | None = Field(default=None, max_length=120)
+    video_url: str | None = Field(default=None, max_length=300)
+
+
+@app.post("/api/v1/creators/truth-engagement")
+def truth_engagement_route(body: TruthEngagementRequest):
+    """Audit real vs bot/passive engagement using YouTube Video (97.6%) and YouTube Comments (98.9%) APIs."""
+    with transaction() as db:
+        row = db.execute("SELECT * FROM profiles WHERE id=?", (body.profile_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Profile not found")
+        profile = profile_out(row)
+    ctx = build_personalization_context(profile, intent="truth_engagement")
+
+    target_url = (body.video_url or "").strip()
+    if not target_url and body.handle:
+        handle_clean = body.handle.strip()
+        try:
+            _, _, _, _, _st, yt_res = search(
+                "youtube_search", handle_clean,
+                ctx["country_param"], ctx["short_language"],
+            )
+            for item in yt_res or []:
+                if isinstance(item, dict) and item.get("link") and ("watch?v=" in str(item["link"]) or "youtu.be/" in str(item["link"]) or "/shorts/" in str(item["link"])):
+                    target_url = str(item["link"])
+                    break
+        except ProviderError as exc:
+            logger.warning("youtube_search for truth-engagement failed for %s: %s", handle_clean, exc)
+
+    if not target_url:
+        return compute_truth_engagement(None, [], handle=body.handle, video_url=None)
+
+    def fetch_vid():
+        try:
+            _, _, _, _, _s, res = search("youtube_video", target_url, ctx["country_param"], ctx["short_language"])
+            return res[0] if res else {}
+        except ProviderError as exc:
+            logger.warning("youtube_video failed for %s: %s", target_url, exc)
+            return {}
+
+    def fetch_comments():
+        try:
+            _, _, _, _, _s, res = search("youtube_comments", target_url, ctx["country_param"], ctx["short_language"])
+            return res or []
+        except ProviderError as exc:
+            logger.warning("youtube_comments failed for %s: %s", target_url, exc)
+            return []
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_vid = pool.submit(fetch_vid)
+        f_com = pool.submit(fetch_comments)
+        vid_stats = f_vid.result()
+        comments = f_com.result()
+
+    return compute_truth_engagement(vid_stats, comments, handle=body.handle, video_url=target_url)
+
+
+class StockCheckRequest(BaseModel):
+    profile_id: str
+    query_or_url: str = Field(min_length=2, max_length=300)
+
+
+@app.post("/api/v1/products/stock-check")
+def product_stock_check(body: StockCheckRequest):
+    """Check live Amazon stock status (in_stock, low_stock, out_of_stock) for a product ASIN, URL, or query."""
+    with transaction() as db:
+        row = db.execute("SELECT * FROM profiles WHERE id=?", (body.profile_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Profile not found")
+        profile = profile_out(row)
+    ctx = build_personalization_context(profile, intent="products")
+
+    asin = extract_asin(body.query_or_url)
+    title = None
+    url = None
+    if not asin:
+        try:
+            _, _, _, _, _st, sr = search("amazon_search", body.query_or_url.strip(), ctx["country_param"], ctx["short_language"])
+            for item in sr or []:
+                asin = extract_asin(item.get("asin")) or extract_asin(item.get("url") or item.get("link"))
+                if asin:
+                    title = item.get("title")
+                    url = item.get("url") or item.get("link")
+                    break
+        except ProviderError as exc:
+            logger.warning("stock-check amazon_search failed: %s", exc)
+
+    if not asin:
+        return {
+            "asin": None,
+            "title": body.query_or_url.strip(),
+            "url": None,
+            "price": None,
+            "availability": "unknown",
+            "availability_text": "Could not find an Amazon ASIN for this product.",
+            "seller": None,
+        }
+
+    try:
+        _, _, _, _, _st, prod = search("amazon_product", asin, ctx["country_param"], ctx["short_language"], {"anchor": asin})
+        p0 = (prod or [{}])[0]
+        raw_av = p0.get("availability_status") or p0.get("availability")
+        return {
+            "asin": asin,
+            "title": p0.get("title") or title or asin,
+            "url": p0.get("link") or url or f"https://www.amazon.{ {'in': 'in', 'gb': 'co.uk'}.get(ctx['country_param'], 'com') }/dp/{asin}",
+            "price": p0.get("price"),
+            "availability": _normalize_availability(raw_av),
+            "availability_text": clean_text(raw_av, 120) or "Availability not reported",
+            "seller": p0.get("seller") or "Amazon",
+        }
+    except ProviderError as exc:
+        logger.warning("stock-check amazon_product failed for %s: %s", asin, exc)
+        return {
+            "asin": asin,
+            "title": title or asin,
+            "url": url,
+            "price": None,
+            "availability": "unknown",
+            "availability_text": "Live stock check temporarily unavailable.",
+            "seller": "Amazon",
+        }

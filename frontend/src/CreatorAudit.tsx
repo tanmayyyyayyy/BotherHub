@@ -1,4 +1,5 @@
 import { FormEvent, useState } from 'react';
+import { TruthEngagementPanel } from './TruthEngagementCard';
 import {
   ArrowUpRight,
   Award,
@@ -344,6 +345,16 @@ export function CreatorAudit({
                       <span>Real reach strength</span>
                     </div>
                   </div>
+
+                  {report.creator.platform === 'youtube' && (
+                    <TruthEngagementPanel
+                      apiBase={apiBase}
+                      profileId={profileId}
+                      handle={report.creator.handle}
+                      videoUrl={report.creator.sample_videos?.[0]?.link}
+                      label="Prove Truth Engagement for Sponsors"
+                    />
+                  )}
                 </div>
 
                 {/* RATE CARD */}

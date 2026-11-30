@@ -17,6 +17,7 @@ import {
   Users,
   Youtube,
 } from 'lucide-react';
+import { TruthEngagementPanel } from './TruthEngagementCard';
 
 type CandidateInput = {
   id: string;
@@ -166,7 +167,7 @@ const CATEGORIES = [
 ];
 
 function formatCompact(num: number | null | undefined): string {
-  if (num === null || num === undefined) return 'Missing';
+  if (num === null || num === undefined) return '—';
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2).replace(/\.00$/, '')}M`;
   if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
   return num.toLocaleString('en-IN');
@@ -217,11 +218,10 @@ export function InfluencerEvaluator({
     '18-30 Indian gamers, tech enthusiasts, PC & smartphone buyers'
   );
   const [goal, setGoal] = useState<'sales' | 'leads' | 'awareness' | 'hybrid'>('sales');
-  const [budget, setBudget] = useState('500000');
   const [platform, setPlatform] = useState<'youtube' | 'instagram'>('youtube');
 
   const [candidates, setCandidates] = useState<CandidateInput[]>([
-    makeCandidate('@VenomsTech', 'youtube', '250000'),
+    makeCandidate('@VenomsTech', 'youtube', ''),
   ]);
   const [discoveredCategoryLabel, setDiscoveredCategoryLabel] = useState<string>('');
   const [hasDiscoveredTop10, setHasDiscoveredTop10] = useState(false);
@@ -286,7 +286,7 @@ export function InfluencerEvaluator({
       }
       const data: DiscoverResponse = await res.json();
       const mapped: CandidateInput[] = data.creators.map((c) =>
-        makeCandidate(c.handle, c.platform, String(c.estimated_fee || ''), {
+        makeCandidate(c.handle, c.platform, c.estimated_fee ? String(c.estimated_fee) : '', {
           display_name: c.display_name,
           tier: c.tier,
           why_shortlisted: c.why_shortlisted,
@@ -306,8 +306,7 @@ export function InfluencerEvaluator({
 
   const executeEvaluation = async (
     overrideCandidates?: CandidateInput[],
-    overrideGoal?: 'sales' | 'leads' | 'awareness' | 'hybrid',
-    overrideBudget?: string
+    overrideGoal?: 'sales' | 'leads' | 'awareness' | 'hybrid'
   ) => {
     if (!profileId) {
       setError('Please complete or select your profile first.');
@@ -350,7 +349,7 @@ export function InfluencerEvaluator({
           price: price.trim() || null,
           target_audience: targetAudience.trim(),
           goal: overrideGoal ?? goal,
-          budget: (overrideBudget ?? budget).trim() ? Number(overrideBudget ?? budget) : 0,
+          budget: 0,
           platform,
           candidates: cleanCandidates,
         }),
@@ -474,29 +473,16 @@ export function InfluencerEvaluator({
               </div>
             </div>
 
-            <div className="inf-field-row">
-              <div className="inf-field">
-                <label htmlFor="inf-product">Product / Service</label>
-                <input
-                  id="inf-product"
-                  type="text"
-                  value={product}
-                  onChange={(e) => setProduct(e.target.value)}
-                  placeholder="e.g. Gaming Earbuds"
-                  required
-                />
-              </div>
-              <div className="inf-field">
-                <label htmlFor="inf-budget">Total Budget (₹)</label>
-                <input
-                  id="inf-budget"
-                  type="number"
-                  min={0}
-                  value={budget}
-                  onChange={(e) => setBudget(e.target.value)}
-                  placeholder="500000"
-                />
-              </div>
+            <div className="inf-field">
+              <label htmlFor="inf-product">Product / Service</label>
+              <input
+                id="inf-product"
+                type="text"
+                value={product}
+                onChange={(e) => setProduct(e.target.value)}
+                placeholder="e.g. Gaming Earbuds"
+                required
+              />
             </div>
 
             <div className="inf-field">
@@ -584,14 +570,14 @@ export function InfluencerEvaluator({
                       </select>
                     </div>
                     <div className="inf-mini-field">
-                      <label htmlFor={`cand-fee-${cand.id}`}>Fee Quote (₹)</label>
+                      <label htmlFor={`cand-fee-${cand.id}`}>Creator Quote (₹, optional)</label>
                       <input
                         id={`cand-fee-${cand.id}`}
                         type="number"
                         min={0}
                         value={cand.fee}
                         onChange={(e) => updateCandidate(cand.id, { fee: e.target.value })}
-                        placeholder="250000"
+                        placeholder="Optional quote"
                       />
                     </div>
                   </div>
@@ -695,7 +681,7 @@ export function InfluencerEvaluator({
                         <b>
                           {bestInfluencer.view_to_follower_ratio !== null
                             ? `${bestInfluencer.view_to_follower_ratio.toFixed(1)}%`
-                            : 'Missing'}
+                            : '—'}
                         </b>
                       </div>
                       <div>
@@ -703,7 +689,7 @@ export function InfluencerEvaluator({
                         <b>
                           {bestInfluencer.audience_match_pct !== null
                             ? `${bestInfluencer.audience_match_pct}%`
-                            : 'Missing'}
+                            : '—'}
                         </b>
                       </div>
                       <div>
@@ -711,6 +697,15 @@ export function InfluencerEvaluator({
                         <b>{formatCurrency(bestInfluencer.cost_per_relevant_view)}</b>
                       </div>
                     </div>
+                    {bestInfluencer.platform === 'youtube' && (
+                      <TruthEngagementPanel
+                        apiBase={apiBase}
+                        profileId={profileId}
+                        handle={bestInfluencer.handle}
+                        videoUrl={bestInfluencer.sample_videos?.[0]?.link}
+                        label="Verify Truth Engagement (Live Video & Comments)"
+                      />
+                    )}
                   </div>
                 )}
 
@@ -719,7 +714,7 @@ export function InfluencerEvaluator({
                   <div className="inf-rec-head">
                     <div>
                       <span className="inf-rec-kicker">
-                        <Award size={13} /> CAMPAIGN STRATEGY · {report.business.goal.toUpperCase()}
+                        <Award size={13} /> Recommended Plan
                       </span>
                       <h3>{report.recommendation.strategy_headline}</h3>
                     </div>
@@ -736,23 +731,20 @@ export function InfluencerEvaluator({
                   <p className="inf-rec-split">{report.recommendation.budget_split}</p>
                   <div className="inf-test-plan">
                     <div>
-                      <small>Test Campaign Budget</small>
-                      <b>
-                        {report.recommendation.test_campaign.budget_pct} (
-                        {report.recommendation.test_campaign.budget_amount_range})
-                      </b>
+                      <small>Suggested Test Split</small>
+                      <b>{report.recommendation.test_campaign.budget_pct} of campaign spend</b>
                     </div>
                     <div>
-                      <small>Creators to Test</small>
+                      <small>Creators to Shortlist</small>
                       <b>{report.recommendation.test_campaign.creators_count}</b>
                     </div>
                     <div>
-                      <small>Tracking Setup</small>
+                      <small>How to Track ROI</small>
                       <b>{report.recommendation.test_campaign.tracking_setup}</b>
                     </div>
                   </div>
                   <div className="inf-metrics-track">
-                    <span>Metrics to track:</span>
+                    <span>Track after launch:</span>
                     {report.recommendation.metrics_to_track.map((m) => (
                       <span key={m} className="inf-metric-chip">
                         {m}
@@ -762,80 +754,93 @@ export function InfluencerEvaluator({
                 </div>
 
                 {/* CONSOLIDATED COMPARISON TABLE */}
-                <div className="inf-table-card">
-                  <div className="inf-section-head">
-                    <h3>
-                      <BarChart3 size={16} /> Ranked Comparison ({report.ranked_influencers.length} Creators)
-                    </h3>
-                    <span className="inf-confidence-note">{report.confidence}</span>
-                  </div>
-                  <div className="inf-table-scroll">
-                    <table className="inf-compare-table">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Creator</th>
-                          <th>Median Views</th>
-                          <th>View Ratio</th>
-                          <th>Match &amp; Relevant</th>
-                          <th>Fee &amp; CPM</th>
-                          <th>Cost / Rel. View</th>
-                          <th>Verdict</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {report.ranked_influencers.map((inf) => (
-                          <tr key={inf.handle} className={inf.rank === 1 ? 'is-top-row' : ''}>
-                            <td className="inf-rank-cell">{inf.rank}</td>
-                            <td>
-                              <div className="inf-creator-cell">
-                                <b>{inf.display_name}</b>
-                                <small>
-                                  {inf.handle} · {formatCompact(inf.followers)} followers
-                                </small>
-                              </div>
-                            </td>
-                            <td>
-                              <div className="inf-metric-cell">
-                                <b>{formatCompact(inf.avg_views)}</b>
-                                <small>
-                                  {inf.views_source.startsWith('live_median')
-                                    ? 'live median'
-                                    : inf.views_source === 'supplied_screenshot'
-                                      ? 'screenshot'
-                                      : 'missing'}
-                                </small>
-                              </div>
-                            </td>
-                            <td>
-                              {inf.view_to_follower_ratio !== null
-                                ? `${inf.view_to_follower_ratio.toFixed(1)}%`
-                                : 'Missing'}
-                            </td>
-                            <td>
-                              <div className="inf-metric-cell">
-                                <b>{inf.audience_match_pct !== null ? `${inf.audience_match_pct}%` : 'Missing'}</b>
-                                <small>{formatCompact(inf.relevant_views)} rel. views</small>
-                              </div>
-                            </td>
-                            <td>
-                              <div className="inf-metric-cell">
-                                <b>{formatCurrency(inf.fee)}</b>
-                                <small>{inf.cpm !== null ? `${formatCurrency(inf.cpm)} CPM` : '—'}</small>
-                              </div>
-                            </td>
-                            <td className="inf-cprv-cell">{formatCurrency(inf.cost_per_relevant_view)}</td>
-                            <td>
-                              <span className={`inf-verdict-pill ${verdictClass(inf.verdict)}`}>
-                                {inf.verdict}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                {(() => {
+                  const showFeeCols = report.ranked_influencers.some((inf) => inf.fee !== null && inf.fee > 0);
+                  return (
+                    <div className="inf-table-card">
+                      <div className="inf-section-head">
+                        <h3>
+                          <BarChart3 size={16} /> Creator Comparison ({report.ranked_influencers.length})
+                        </h3>
+                      </div>
+                      <div className="inf-table-scroll">
+                        <table className="inf-compare-table">
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>Creator</th>
+                              <th>Median Views</th>
+                              <th>View Ratio</th>
+                              <th>Audience Match</th>
+                              {showFeeCols && <th>Quote &amp; CPM</th>}
+                              {showFeeCols && <th>Cost / Rel. View</th>}
+                              <th>Verdict</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {report.ranked_influencers.map((inf) => (
+                              <tr key={inf.handle} className={inf.rank === 1 ? 'is-top-row' : ''}>
+                                <td className="inf-rank-cell">{inf.rank}</td>
+                                <td>
+                                  <div className="inf-creator-cell">
+                                    <b>{inf.display_name}</b>
+                                    <small>
+                                      {inf.handle}
+                                      {inf.followers !== null ? ` · ${formatCompact(inf.followers)} followers` : ''}
+                                    </small>
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="inf-metric-cell">
+                                    <b>{formatCompact(inf.avg_views)}</b>
+                                    <small>
+                                      {inf.views_source.startsWith('live_median')
+                                        ? 'live median'
+                                        : inf.views_source === 'supplied_screenshot'
+                                          ? 'from screenshot'
+                                          : inf.engagement_note?.startsWith('Avg likes:')
+                                            ? inf.engagement_note
+                                            : 'needs media kit'}
+                                    </small>
+                                  </div>
+                                </td>
+                                <td>
+                                  {inf.view_to_follower_ratio !== null
+                                    ? `${inf.view_to_follower_ratio.toFixed(1)}%`
+                                    : '—'}
+                                </td>
+                                <td>
+                                  <div className="inf-metric-cell">
+                                    <b>{inf.audience_match_pct !== null ? `${inf.audience_match_pct}%` : '—'}</b>
+                                    {inf.relevant_views !== null && (
+                                      <small>{formatCompact(inf.relevant_views)} relevant views</small>
+                                    )}
+                                  </div>
+                                </td>
+                                {showFeeCols && (
+                                  <td>
+                                    <div className="inf-metric-cell">
+                                      <b>{formatCurrency(inf.fee)}</b>
+                                      {inf.cpm !== null && <small>{formatCurrency(inf.cpm)} CPM</small>}
+                                    </div>
+                                  </td>
+                                )}
+                                {showFeeCols && (
+                                  <td className="inf-cprv-cell">{formatCurrency(inf.cost_per_relevant_view)}</td>
+                                )}
+                                <td>
+                                  <span className={`inf-verdict-pill ${verdictClass(inf.verdict)}`}>
+                                    {inf.verdict}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* CREATOR-BY-CREATOR REASONING & EVIDENCE */}
                 <div className="inf-breakdown-grid">
@@ -890,6 +895,16 @@ export function InfluencerEvaluator({
                             ))}
                           </ul>
                         </div>
+                      )}
+
+                      {inf.platform === 'youtube' && (
+                        <TruthEngagementPanel
+                          apiBase={apiBase}
+                          profileId={profileId}
+                          handle={inf.handle}
+                          videoUrl={inf.sample_videos?.[0]?.link}
+                          label="Check Truth Engagement"
+                        />
                       )}
                     </article>
                   ))}
@@ -947,7 +962,7 @@ export function InfluencerEvaluator({
                           ) : (
                             <span>{cand.handle}</span>
                           )}
-                          <span className="inf-est-fee">Est. Fee: {formatCurrency(cand.fee ? Number(cand.fee) : null)}</span>
+                          <span className="inf-est-fee">{cand.platform === 'instagram' ? 'Instagram' : 'YouTube'}</span>
                         </div>
 
                         {cand.why_shortlisted && <p className="inf-top10-why">{cand.why_shortlisted}</p>}

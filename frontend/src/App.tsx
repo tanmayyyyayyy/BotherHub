@@ -3,7 +3,7 @@ import {
   Activity, ArrowRight, ArrowUpRight, Award, Bell, Bookmark, Briefcase, Check, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Cpu, ExternalLink, Globe2, GraduationCap,
   Home, Layers3, Link2, LoaderCircle, Lock, LogOut, Mail, Megaphone, Newspaper, Package, PackageSearch,
-  Plus, Radio, Rocket, Search, Settings, ShoppingBag, Slash, Sparkles, Tag, Target,
+  Plus, Radio, Rocket, Search, ShoppingBag, Slash, Sparkles, Tag, Target,
   TrendingUp, Users, X, Zap, MapPin
 } from 'lucide-react';
 import { BotherHubMark } from './Brand';
@@ -15,6 +15,7 @@ import { InfluencerEvaluator } from './InfluencerEvaluator';
 import { KeywordRankChecker } from './KeywordRankChecker';
 import { NewsRipplePage } from './NewsRipplePage';
 import { ShaderBackground } from './ShaderBackground';
+import { StockRestockPanel } from './StockRestockPanel';
 import './auth.css';
 
 type Profile = {
@@ -143,6 +144,8 @@ type ResearchSource = {
   provider_label?: string;
   price?: string | number;
   availability?: string;
+  stock_state?: string;
+  availability_text?: string;
   seller?: string;
   rating?: number | string;
   reviews?: string | number;
@@ -1177,7 +1180,6 @@ export default function App() {
             >
               <BotherHubMark size={36} />
               <span className="brand-name">BotherHub</span>
-              {page === 'research' && <span className="brand-intel-badge">Intel AI</span>}
             </button>
 
             {page === 'home' && (
@@ -1197,7 +1199,7 @@ export default function App() {
           </div>
 
           <nav
-            className={`top-nav-links ${page === 'research' ? 'is-pill-bar' : ''}`}
+            className="top-nav-links"
             aria-label="Primary navigation"
           >
             <button
@@ -1222,7 +1224,6 @@ export default function App() {
             >
               <Search size={15} />
               <span className="nav-label">Research</span>
-              {page === 'research' && activeNavTab === 'research' && <span className="nav-active-dot" />}
             </button>
 
             <button
@@ -1300,14 +1301,7 @@ export default function App() {
           </nav>
 
           <div className="top-nav-right">
-            {page === 'research' ? (
-              <button type="button" className="workspace-btn" onClick={openSetupForWatch}>
-                <Settings size={14} />
-                <span>Workspace</span>
-              </button>
-            ) : (
-              <div className="nav-divider" />
-            )}
+            <div className="nav-divider" />
 
             <div className="profile-menu-wrap" ref={profileMenuRef}>
               <button
@@ -1321,9 +1315,6 @@ export default function App() {
                 </span>
                 <span className="profile-meta">
                   <span>{profile?.label || 'Profile'}</span>
-                  {page === 'research' && (
-                    <small>{profile?.profile_type === 'business' ? 'Founder lens' : 'Personal feed'}</small>
-                  )}
                 </span>
                 <ChevronDown size={13} />
               </button>
@@ -2677,6 +2668,14 @@ function ResearchPage({
                           </div>
                         )}
                       </div>
+                    )}
+
+                    {mode === 'products' && (
+                      <StockRestockPanel
+                        apiBase={API}
+                        profileId={profile.id}
+                        sources={data.sources}
+                      />
                     )}
 
                     {data.synthesis.linkedin && (
