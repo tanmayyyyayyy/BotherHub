@@ -23,7 +23,7 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 
 - **Signal Engine:** Adapters exist for Search, News, Trends, Shopping, Jobs, and exact-ASIN Amazon Product. Live smoke checks succeeded for Search, News, Jobs, Amazon Product, and Shopping (after a sequential retry); Trends returned a generic HTTP 400 even with the documented minimal query. LinkedIn, Instagram, YouTube, X, TikTok, Maps, forums, and official-site crawling are not connected.
 - **Context Engine:** Core profile/watch context works. Fine-grained life and role personas remain a later profile expansion.
-- **Relevance Engine:** Implemented as a versioned, explainable heuristic (`priority_v0.2`). Bother Score is a product-facing label, not a probability.
+- **Relevance Engine:** Implemented as a versioned, explainable heuristic (`priority_v0.3`). Relevance and saved-user fit are separate; Google Trends velocity requires a five-point series; reach remains explicitly unavailable when the source lacks comparable metrics. Bother Score is a product-facing label, not a probability.
 - **Evidence Engine:** URLs, snippets, timestamps, provenance, and request trace are surfaced. Independent source agreement and contradiction checks are not yet computed across claims.
 - **Intelligence Graph:** Ripple is currently a small hypothesis chain. Persistent entity/relationship/event graphs and information-cascade graphs are not implemented.
 

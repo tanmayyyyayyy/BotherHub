@@ -2,6 +2,8 @@
 
 Small modular backend for the hackathon MVP: profiles, anchored watches, on-demand Scrapingdog scans, source/call logs, snapshots/Rewind, per-profile ranking, Quiet, feedback, and bounded ripple follow-up.
 
+See [`../SYSTEM_ARCHITECTURE.md`](../SYSTEM_ARCHITECTURE.md) for the runtime diagram, current provider inventory, mode routing, and intelligence formulas. Provider presence in code is not proof of account access; use the provider health route and live calls to verify access.
+
 ## Run locally
 
 ```bash
@@ -98,3 +100,16 @@ Queries use the profile's country and language. Trends is scoped by `geo`; Shopp
 ## Provenance
 
 `live` means returned by a real Scrapingdog request in this scan; `seeded` means synthetic demo data; `inferred` wording must reference the observation/story IDs it interprets. A provider request's documented credit estimate is not an account-confirmed charge. Raw provider payloads are not persisted wholesale.
+
+### Keyword Match
+
+In Research, select **Keyword Match** or send `mode: "keywords"` to
+`POST /api/v1/research`. The API queries Google, Bing, DuckDuckGo, and Yahoo
+through Scrapingdog in parallel, deduplicates source URLs, and shows why each page matched.
+The match score weights keyword coverage (50%), title coverage (25%), exact
+phrase (20%), and discovery across search engines (5%). Cross-engine discovery is a
+ranking hint about a page's visibility. The score describes text matching.
+
+Each provider can return results independently if another is unavailable.
+Watch scans created from Keyword Match use the Google adapter. A legacy SerpApi
+Yahoo client remains in the source tree but is not used by this route.

@@ -66,6 +66,35 @@ class ScrapingdogAdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(scrapingdog.ProviderError, "not configured"):
                 scrapingdog.search("google_search", "AI market India")
 
+    @patch.dict(os.environ, {"SCRAPINGDOG_API_KEY": "test-key"})
+    @patch("app.scrapingdog.httpx.get")
+    def test_bing_duckduckgo_yahoo_adapters_extract_correctly(self, get):
+        scrapingdog.clear_cache()
+        get.return_value = FakeResponse({
+            "knowledge_graph": {"title": "OpenAI", "website": "https://openai.com", "description": "AI research lab"},
+            "bing_data": [{"title": "OpenAI Platform", "link": "https://platform.openai.com", "displayed_link": "https://platform.openai.com", "snippet": "API docs"}],
+        })
+        ep, _, credits, _, _, bing_res = scrapingdog.search("bing_search", "OpenAI", "us", "en")
+        self.assertEqual((ep, credits, len(bing_res)), ("/bing/search", 5, 2))
+        self.assertEqual(bing_res[0]["source_engine"], "Bing")
+        self.assertEqual(bing_res[1]["link"], "https://platform.openai.com")
+
+        get.return_value = FakeResponse({"organic_results": [{"title": "DDG AI", "link": "https://ddg.example/ai", "snippet": "Privacy search"}]})
+        ep, safe, _, _, _, ddg_res = scrapingdog.search("duckduckgo_search", "AI", "in", "en")
+        self.assertEqual((ep, safe["kl"], ddg_res[0]["source_engine"]), ("/duckduckgo/search", "in-en", "DuckDuckGo"))
+
+        get.return_value = FakeResponse({"organic_results": [{"title": "Yahoo AI", "link": "https://yahoo.example/ai", "source": "yahoo.example", "snippet": "Web result"}]})
+        ep, _, _, _, _, y_res = scrapingdog.search("yahoo_search", "AI", "us", "en")
+        self.assertEqual((ep, y_res[0]["source_engine"]), ("/yahoo/search", "Yahoo"))
+
+        get.return_value = FakeResponse({"organic_results": [
+            {"title": "Domo", "link": "https://www.google.com/url?opi=89978449&url=CAESdQHE", "displayed_link": "https://www.domo.com › learn › article › ai-automation-platforms"},
+            {"title": "Zapier", "link": "https://www.google.com/url?opi=89978449&url=CAESaAHE", "displayed_link": "https://zapier.com › App picks › Best apps"},
+        ]})
+        _, _, _, _, _, g_res = scrapingdog.search("google_search", "AI automation", "us", "en")
+        self.assertEqual(g_res[0]["link"], "https://www.domo.com/learn/article/ai-automation-platforms")
+        self.assertEqual(g_res[1]["link"], "https://zapier.com")
+
 
 if __name__ == "__main__":
     unittest.main()

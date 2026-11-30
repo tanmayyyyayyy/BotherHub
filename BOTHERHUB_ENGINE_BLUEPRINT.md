@@ -96,13 +96,13 @@ Only compute features that the validated adapter actually supplies. Return raw i
 
 | Feature | Definition |
 |---|---|
-| `rel` relevance | Intent/entity/locale fit. Exact watched competitor/product or explicit condition = 1.0; exact requested topic with objective match = 0.8; supported related-sector relation = 0.5; loose keyword coincidence = 0.2; excluded or mismatched identity = 0.0 and fails gate. Store the matching rule / evidence. |
+| `rel` relevance | MVP uses entity/topic and objective evidence: exact watched entity or explicit condition = 1.0; exact requested topic with objective match = 0.8; supported related-sector relation = 0.5; loose keyword coincidence = 0.2; no context match = 0.0. Locale is applied to provider queries, but is not a separate relevance score until source-locale metadata is reliable. Store the matching rule / evidence. |
 | `change` magnitude | Objective-specific normalized change. Product: `min(1, abs(log(new_price/old_price))/log(1+meaningful_change_pct))`; hard threshold crossings are separately represented. Page: field-weighted changed-section ratio after boilerplate removal. News: new distinct event/entity, not raw result count. |
-| `vel` velocity | Robust surprise of rate versus comparable history: `z = (log(1 + current_rate) - median(log(1 + prior_rates))) / max(1.4826*MAD, sigma_floor)`, then `vel = sigmoid(z)`. Same item, metric, source, locale, units and interval class only; at least 3 prior valid rates, otherwise null/provisional. |
+| `vel` velocity | MVP: for Google Trends relative-index series, calculate interval log rates as `log((1 + index_t) / (1 + index_(t-1)))`; compare the latest rate with at least 3 preceding rates using median/MAD, sigma floor `0.05`, then `sigmoid(z)`. This needs at least 5 valid index points; otherwise null. Other sources stay null until comparable history exists. |
 | `acc` acceleration | Robust change in compatible velocity between aligned intervals. Show separately; blend into trend `change` by at most 0.15 only with ≥3 snapshots. No acceleration when collection intervals or counters reset. |
 | `reach` | `log1p(reach_metric)` normalized against a compatible same-source/locale/category reference percentile. Not unique people; omit if unavailable. Views and articles are different units. |
 | `spread` | `min(1, distinct_independent_origin_groups / target_origin_count)`. Count origins after dedupe; do not equate search-result count with independent confirmation. |
-| `fresh` | `exp(-ln(2) * age_hours / half_life_hours)`, using publication time for published stories and observed-change time for page/price changes. Configure half-life by objective; show timestamp and chosen basis. |
+| `fresh` | `exp(-ln(2) * age_hours / half_life_hours)`, using one shared MVP half-life of 48 hours. Use publication time when available; the scan ranker falls back to observation time. Objective-specific half-lives are future configuration, not current behavior. |
 | `source_quality` | Per-claim provenance class from observed source: official/direct structured observation = 1.0 for that direct claim; attributable independent reporting = 0.7; unattributed repost/user-generated claim = 0.3. This describes provenance, not global publisher truthfulness. |
 | `user_fit` | Profile utility: importance/dependency match (business), must-have / price constraint (shopper), topic and creator brief fit (individual/creator). Explicit user settings outweigh inferred preferences. |
 | `condition` | 1 only when a validated declarative user threshold is crossed; otherwise 0/null. Trigger separately with an edge-triggered state machine; don't let a soft rank threshold hide it. |
@@ -113,7 +113,7 @@ Only compute features that the validated adapter actually supplies. Return raw i
 
 These are **v0 defaults for the hackathon**, not trained or research-calibrated weights. Use weighted average over non-null applicable terms, but impose minimum data coverage. Weights are per objective and versioned in config; the event detail shows the contribution of every term.
 
-**Implementation status (current code):** the backend currently uses the same objective weight table but serializes formula version `priority_v0.2`. `rel` and `user_fit` now derive from observed title/snippet/domain overlap with the watched entity, watch topic, saved interests/entities, and objective terms; profile ownership alone is not a relevance match. The API exposes `context_match`, `why_ranked`, nullable features, and coverage. Velocity/reach remain null because current adapters do not provide comparable audience metrics or a defensible baseline. `source_count` defaults to one origin for a single observation; the app does not claim independent corroboration. Treat the formulas below as the broader proposed design; only the current-code subset is implemented.
+**Implementation status (current code):** the backend serializes formula version `priority_v0.3`. `rel` follows the rule table above; `user_fit` uses only saved profile interest/entity terms outside the watch anchor/topic, so the same overlap is not counted twice. `source_quality` maps direct structured/official sources to 1.0, attributable reporting to 0.7, and unknown/repost/user-generated sources to 0.3. `fresh` uses one shared 48-hour half-life in ranking and research. `vel` is computed for Google Trends series only when at least five compatible index points exist; `reach` remains null because active sources do not provide comparable reach metrics. Null features are omitted from the score denominator and reflected in coverage/missing reasons; no reach value is invented. `source_count` defaults to one origin for a single observation; the app does not claim independent corroboration.
 
 ```text
 priority = 100 * Σ(w_i * x_i) / Σ(w_i for non-null x_i)
@@ -298,7 +298,7 @@ Example rank object:
   "evidence_score": 72.5,
   "evidence_label": "heuristic",
   "coverage": 0.78,
-  "formula_version": "priority_v0.2",
+  "formula_version": "priority_v0.3",
   "objective": "business_competitor",
   "features": {"rel": 1.0, "change": 0.72, "vel": null, "reach": null, "spread": 0.5, "fresh": 0.95, "source_quality": 1.0, "user_fit": 0.9},
   "weights_used": {"rel": 0.22, "change": 0.18, "spread": 0.10, "fresh": 0.08, "source_quality": 0.12, "user_fit": 0.22},

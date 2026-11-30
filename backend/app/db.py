@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -53,6 +54,20 @@ def init_db():
             objective TEXT NOT NULL, country TEXT NOT NULL, language TEXT NOT NULL,
             preferences_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS users_email_idx ON users(email);
+        CREATE TABLE IF NOT EXISTS guest_sessions (
+            profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+            last_active_at TEXT NOT NULL,
+            research_started_at TEXT, research_json TEXT
+        );
+        CREATE INDEX IF NOT EXISTS guest_sessions_activity_idx ON guest_sessions(last_active_at);
         CREATE TABLE IF NOT EXISTS plans (
             id TEXT PRIMARY KEY, profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
             plan_json TEXT NOT NULL, state TEXT NOT NULL, watch_id TEXT,
@@ -147,8 +162,15 @@ def init_db():
             ("neutral", "Meera · Neutral", "individual", "news", "in", "en",
              {"interests": [], "entities": []}),
         ]
-        from datetime import datetime, timezone
         now = datetime.now(timezone.utc).isoformat()
+        # Older guests have no activity timestamp. Give them a retention window from migration.
+        db.execute("""INSERT OR IGNORE INTO guest_sessions (profile_id, last_active_at)
+            SELECT p.id, ? FROM profiles p
+            WHERE p.label='Guest' AND p.profile_type='individual' AND EXISTS (
+                SELECT 1 FROM watches w WHERE w.profile_id=p.id
+                AND w.anchor_type='geo' AND w.topic='technology market trends'
+                AND w.label=w.anchor || ' technology & market'
+            )""", (now,))
         for row in defaults:
             db.execute("""INSERT OR IGNORE INTO profiles
                 (id,label,profile_type,objective,country,language,preferences_json,created_at)
