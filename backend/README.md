@@ -1,0 +1,87 @@
+# BotherHub backend
+
+Small modular backend for the hackathon MVP: profiles, anchored watches, on-demand Scrapingdog scans, source/call logs, snapshots/Rewind, per-profile ranking, Quiet, feedback, and bounded ripple follow-up.
+
+## Run locally
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+set -a
+source .env
+set +a
+uvicorn app.main:app --reload --port 8001
+```
+
+Set `SCRAPINGDOG_API_KEY` in `.env` (never put it in frontend code). Or export it in the shell before starting Uvicorn.
+
+API docs: `http://localhost:8001/docs`. The SQLite database is created at `backend/data/botherhub.sqlite3`. Default demo profiles are `founder`, `shopper`, and `neutral`.
+
+## First flow
+
+1. `GET /api/v1/profiles`
+2. `POST /api/v1/plans` with a tracked company/product or geo + topic. This makes no Scrapingdog calls.
+3. `POST /api/v1/plans/{plan_id}/confirm` to create the watch.
+4. `POST /api/v1/scans` with `{ "profile_id": "founder", "mode": "live" }`; it returns a running scan ID.
+5. Poll `GET /api/v1/scans/{scan_id}` until `complete`, `partial`, or `failed`; then load `GET /api/v1/feed?profile_id=founder` and open a story's detail / rewind / ripple.
+6. `mode: "seeded"` is an explicit fixture path. It is never labeled live.
+
+Example watch:
+
+```json
+{
+  "profile_id": "founder",
+  "label": "Competitor launch watch",
+  "objective": "business",
+  "anchor_type": "company",
+  "anchor": "Example D2C Brand",
+  "topic": "skincare launch pricing",
+  "country": "in",
+  "language": "en",
+  "sources": ["google_search", "google_news"]
+}
+```
+
+Exact Amazon product + price condition:
+
+```json
+{
+  "profile_id": "shopper",
+  "label": "Price ceiling",
+  "objective": "product",
+  "anchor_type": "product",
+  "anchor": "B0FWD623D1",
+  "country": "in",
+  "language": "en",
+  "sources": ["amazon_product"],
+  "condition": {"type": "price_lte", "threshold_minor": 2500000, "currency": "INR"}
+}
+```
+
+For a restock alert, use `condition: {"type":"restocked"}`. The backend only fires it after the same listing is explicitly observed as `out_of_stock` and later `in_stock`; a first in-stock observation is not a restock.
+
+Every search is anchored by company/product or geography + topic. No provider calls run while creating a watch. Only Scan now (`POST /api/v1/scans`) makes calls. Per-call credits are recorded as documentation estimates because account-usage reconciliation is not implemented; the API never claims they are actual charges.
+
+## Decision logic
+
+- The scan compares each observation only with the last snapshot for the same watch, source URL, adapter, and provenance (`live` or `seeded`). A first observation is `discovered`; a difference after a prior observation is `changed`. Seeded runs cannot prime live comparisons or alert state.
+- Price alerts are edge-triggered: they fire when the observed price first crosses/stays below the configured threshold, then re-arm after a scan observes a price above it. Restock alerts require explicit `out_of_stock` followed by explicit `in_stock`; unknown availability never implies a transition.
+- One watch cannot have two concurrent scans in the same mode. This prevents overlapping requests from racing their snapshot history.
+- Priority is an objective-weighted, available-feature heuristic. Missing inputs are omitted and weights renormalized; coverage reports how much of that objective’s signal was available. Relevance and user-fit use the watch owner/followed entities and profile interests. This is a ranking aid, not a probability of impact.
+- Evidence strength is separately labelled heuristic. A search result supports that the result was observed, not every claim on its destination page. Ripple results remain hypotheses until a person reviews the evidence.
+
+## MVP limits
+
+- Live adapters: Google Search, Google News, and Amazon Product by ASIN. Confirm sponsor-key access and India results before the demo.
+- Amazon Product documents price and availability fields, but the hackathon key's access and a real stock transition are unverified until smoke-tested. Missing status is `unknown`; never present a seeded transition as live stock evidence. [Scrapingdog Amazon Product docs](https://www.scrapingdog.com/documentation/amazon-product-scraper/)
+- Scans are on demand. Scheduled polling and browser extension are Phase 2.
+- Ranking weights are v0 heuristics; feedback is stored but does not train weights.
+- Ripple follows one approved search query once, with a 24-hour expiry and no recursion. A result does not prove causality.
+- Authentication is intentionally omitted for the local single-team hackathon demo. Do not expose this server publicly without adding session ownership and rate limits.
+
+## Provenance
+
+`live` means returned by a real Scrapingdog request in this scan; `seeded` means synthetic demo data; `inferred` wording must reference the observation/story IDs it interprets. A provider request's documented credit estimate is not an account-confirmed charge. Raw provider payloads are not persisted wholesale.

@@ -1,0 +1,19 @@
+# Local secrets and Python environments
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local app data
+backend/data/
+
+# Frontend dependencies and generated output
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/tsconfig.tsbuildinfo
+
+# Local design QA captures
+.impeccable/shots/*.png
