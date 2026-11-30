@@ -1,0 +1,18 @@
+services:
+  botherhub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      - DATABASE_PATH=/app/backend/data/botherhub.sqlite3
+      - FRONTEND_DIST_DIR=/app/frontend/dist
+    volumes:
+      - botherhub_data:/app/backend/data
+    restart: unless-stopped
+
+volumes:
+  botherhub_data:

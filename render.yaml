@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: botherhub
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/v1/health
+    disk:
+      name: botherhub-data
+      mountPath: /app/backend/data
+      sizeGB: 1
+    envVars:
+      - key: SCRAPINGDOG_API_KEY
+        sync: false
+      - key: DATABASE_PATH
+        value: /app/backend/data/botherhub.sqlite3
+      - key: SCRAPINGDOG_TIMEOUT_SECONDS
+        value: "40"
+      - key: MAX_CALLS_PER_SCAN
+        value: "12"
+      - key: ALLOWED_ORIGINS
+        value: "*"
