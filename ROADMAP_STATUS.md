@@ -6,7 +6,7 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 
 | Capability | Current behavior | Limits |
 |---|---|---|
-| Signal discovery | Scrapingdog Google Search and Google News; Amazon Product by exact ASIN | Only these three adapters are connected. |
+| Signal discovery | Scrapingdog Google Search, Google News, Google Trends, Google Shopping, Google Jobs, and Amazon Product by exact ASIN | Trends API returned HTTP 400 during the live smoke test; the app clearly degrades to Search evidence and does not fabricate a trend series. |
 | Context | Business/personal profiles, objectives, saved interests, company/product/geo-topic watches | Persona subtypes (student, traveler, job seeker, etc.) are not individually modeled. |
 | Relevance / Bother Score | Objective-weighted heuristic; now factors watched entity, topic, interests, objective fit, freshness, source type, and available coverage | Not calibrated or probabilistic. Velocity, reach and market-wide impact are omitted when unavailable. |
 | Evidence and provenance | Source URLs, domains, timestamps, snippets, live/seeded labels, call traces | One attached result is not independent corroboration. Search result metadata does not prove every claim on the destination page. |
@@ -15,13 +15,13 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 | Purchase Reality | Current-vs-previous observed price and availability through product snapshot history; threshold alerts | No deal prediction, multi-retailer comparison, review movement, or all-time low claim. |
 | Ripple | Bounded follow-up query, evidence IDs, hypothesis, next signal and falsifier; displayed as a small chain | Competitive response heuristic only; no multi-entity graph or validated causal prediction. |
 | Watches and Quiet | User-triggered scans, deduplicated story fingerprints, quiet ranking tier, feedback capture | No scheduled polling or learned ranking from feedback. |
-| Research / Judge Playground | Search view connected to profile, watch overlap, prior BotherHub observations, per-engine status, and live query shortcuts | Shortcuts still make real provider calls and can fail when the key is absent. |
+| Research / Judge Playground | Focused Web & News, Trend movement, Product prices, and Hiring signals modes; localized queries; context ranking; result fields normalized by provider; per-engine trace and credit estimates | Trend endpoint needs account/API follow-up after a generic HTTP 400; Shopping returned HTTP 200 when called sequentially. |
 | Beam | Contextual helper explains currently loaded data, evidence, ranking and next steps | Deterministic local helper; not an LLM or autonomous action agent. |
 | Trust and operations | Source call log, documented credit estimates, health endpoint, error/empty states, explicit heuristic and hypothesis labels | Provider account credit reconciliation is not connected. |
 
 ## Engine plan versus connected engines
 
-- **Signal Engine:** Connected for Search, News and exact-ASIN Amazon Product. Trends, Shopping, LinkedIn, Instagram, YouTube, X, TikTok, Maps, forums, official-site crawling and job pages are not currently connected as dedicated adapters.
+- **Signal Engine:** Adapters exist for Search, News, Trends, Shopping, Jobs, and exact-ASIN Amazon Product. Live smoke checks succeeded for Search, News, Jobs, Amazon Product, and Shopping (after a sequential retry); Trends returned a generic HTTP 400 even with the documented minimal query. LinkedIn, Instagram, YouTube, X, TikTok, Maps, forums, and official-site crawling are not connected.
 - **Context Engine:** Core profile/watch context works. Fine-grained life and role personas remain a later profile expansion.
 - **Relevance Engine:** Implemented as a versioned, explainable heuristic (`priority_v0.2`). Bother Score is a product-facing label, not a probability.
 - **Evidence Engine:** URLs, snippets, timestamps, provenance, and request trace are surfaced. Independent source agreement and contradiction checks are not yet computed across claims.
@@ -29,9 +29,9 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 
 ## Partially supported product areas
 
-- **Trend / True Engagement / Momentum:** No comparable social/search-volume counters or historical baselines are available from connected adapters, so the app does not label anything as surging, accelerating, viral, or high engagement.
-- **Product / Reviews:** Amazon can provide a product observation when the endpoint returns fields. Review themes, sentiment shifts, adoption, demand, seller comparison and competitor listings are not connected.
-- **Company / Competitive / Hiring / Social:** Search and News can return pages about these subjects, but BotherHub does not yet normalize a verified company pulse, job-posting counts, social discussion, sentiment or competitor activity series.
+- **Trend / True Engagement / Momentum:** Trend normalization and a relative-index view are implemented, but account/API access needs follow-up after the live 400. The UI labels values as a relative 0–100 index, never absolute volume. True Engagement and creator discovery are not connected; recurring audience, demographic fit and velocity need more public data and repeat snapshots.
+- **Product / Reviews:** Google Shopping listings and Amazon Product observations normalize price, seller, rating, and availability where returned. Rewind compares repeated observations. Review themes, sentiment shifts, adoption and demand remain unimplemented.
+- **Company / Competitive / Hiring / Social:** Search and News return company movement; Google Jobs provides public role listings. BotherHub does not yet normalize a full company pulse, aggregate hiring velocity, social discussion, sentiment or competitor activity series.
 - **Local / Travel / Geo opportunity:** Geographic watches anchor queries; no Maps, local review, travel inventory, or location-based opportunity engine is connected.
 - **Opportunity / Pattern / Prediction tracking:** Ripple has a bounded follow-up query and falsifier. General opportunity ranking, repeated-pattern detection, calibrated predictions, and outcome tracking are not implemented.
 - **Decision Room / Beam actions:** Evidence and suggested follow-up are shown, but autonomous actions, workflow automation, and decision approval rooms are not implemented.
@@ -41,7 +41,7 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 - The backend is a local MVP with FastAPI and SQLite. Authentication, user ownership security for public hosting, scheduled workers, distributed queues, and production deployment controls are not implemented.
 - The login is a local demo flow. Do not deploy it as secure account authentication.
 - The Browser Extension is Phase 2.
-- Live Scrapingdog API key access, India coverage, costs, Amazon field completeness, and a real out-of-stock → in-stock transition need event-key validation.
+- Live Scrapingdog API key access was validated for five provider calls; India result coverage, account credit reconciliation, Amazon field completeness, a real out-of-stock → in-stock transition, and Google Trends availability still need event-key validation.
 - A seeded demo result is synthetic and must remain labelled as demo data. It cannot prove live source behavior.
 
 ## Recommended implementation order

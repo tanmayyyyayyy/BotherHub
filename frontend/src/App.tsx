@@ -8,9 +8,10 @@ type Watch = { id: string; label: string; objective: string; anchor_type: string
 type Story = { id: string; title: string; event_kind: string; what_changed: string; why_may_matter: string; counter_evidence: string; tier: string; priority: number; provenance: string; created_at: string; evidence: { url: string; domain: string; published_at?: string; observed_at: string; provenance: string; snippet?: string; price_minor?: number; currency?: string; availability?: string }[]; ranking: { priority?: number; evidence_score?: number; coverage?: number; evidence_label?: string; features?: Record<string, number | null>; weights?: Record<string, number>; context_match?: Record<string, number>; why_ranked?: string[]; missing?: Record<string, string>; version?: string }; ripple?: { id: string; hypothesis: string; mechanism: string; predicted_signal: string; falsifier: string; state: string } | null };
 type Scan = { scan_id: string; status: string; error?: string; calls?: { adapter: string; endpoint: string; status_code?: number; result_count: number; credits?: number; credits_source?: string; error?: string }[] };
 type LoggedCall = { adapter: string; endpoint: string; status_code?: number; result_count: number; credits?: number; credits_source?: string; error?: string; params_redacted?: Record<string, string> };
-type ResearchSource = { url: string; title: string; snippet: string; domain: string; published_at?: string; observed_at: string; engines: string[]; price?: string; availability?: string; relevance: number; ranking_label: string; why_ranked: string[]; provenance: string };
+type ResearchMode = 'web' | 'trends' | 'products' | 'jobs';
+type ResearchSource = { url: string; title: string; snippet: string; domain: string; published_at?: string; observed_at: string; engines: string[]; price?: string | number; availability?: string; seller?: string; rating?: number | string; reviews?: string; company?: string; location?: string; job_extensions?: string[]; trend_series?: { date: string; value: number }[]; metric_value?: number; metric_change?: number; metric_label?: string; relevance: number; ranking_label: string; why_ranked: string[]; provenance: string };
 type ResearchEngine = { adapter: string; endpoint: string; params: Record<string, string>; status_code?: number; latency_ms?: number; result_count: number; credits?: number; credits_source?: string; error?: string };
-type ResearchData = { query: string; localized_query: string; searched_at: string; context: { profile_label: string; profile_type: string; objective: string; country: string; language: string; interests: string[] }; engines: ResearchEngine[]; sources: ResearchSource[]; related_watches: { id: string; label: string; topic?: string; anchor: string; shared_terms: string[] }[]; related_signals: { id: string; title: string; what_changed: string; why_may_matter: string; created_at: string; provenance: string; watch_label: string; source_url: string; domain: string; adapter: string; match_terms: string[] }[]; limits: string[] };
+type ResearchData = { query: string; localized_query: string; mode: ResearchMode; searched_at: string; context: { profile_label: string; profile_type: string; objective: string; country: string; language: string; interests: string[] }; engines: ResearchEngine[]; sources: ResearchSource[]; related_watches: { id: string; label: string; topic?: string; anchor: string; shared_terms: string[] }[]; related_signals: { id: string; title: string; what_changed: string; why_may_matter: string; created_at: string; provenance: string; watch_label: string; source_url: string; domain: string; adapter: string; match_terms: string[] }[]; limits: string[] };
 const API = '/api/v1';
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
@@ -35,6 +36,7 @@ export default function App() {
   const [selected, setSelected] = useState<Story | null>(null);
   const [tier, setTier] = useState('all');
   const [search, setSearch] = useState('');
+  const [researchMode, setResearchMode] = useState<ResearchMode>('web');
   const [scan, setScan] = useState<Scan | null>(null);
   const [providerReady, setProviderReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -110,16 +112,16 @@ export default function App() {
   }, [page, research, researchError, search, stories, watches]);
   const beamMood: BeamMood = researchBusy || scan?.status === 'running' ? 'investigating' : researchError || stories[0]?.event_kind === 'condition_triggered' ? 'alert' : stories.length || research?.sources.length ? 'watch' : 'quiet';
 
-  const runResearch = async (event?: FormEvent, requestedQuery?: string) => {
+  const runResearch = async (event?: FormEvent, requestedQuery?: string, requestedMode?: ResearchMode) => {
     event?.preventDefault();
     const query = (requestedQuery ?? search).trim();
     if (requestedQuery) setSearch(requestedQuery);
+    const mode = requestedMode ?? researchMode;
+    if (requestedMode) setResearchMode(requestedMode);
     if (query.length < 2 || !profile) return;
     setPage('research'); setResearchBusy(true); setResearchError(''); setResearch(null);
     try {
-      const asin = /(?:\/dp\/|\/gp\/product\/)?[A-Z0-9]{10}(?:[/?]|$)/i.test(query);
-      const engines = asin ? ['google_search', 'google_news', 'amazon_product'] : ['google_search', 'google_news'];
-      setResearch(await request<ResearchData>('/research', { method: 'POST', body: JSON.stringify({ profile_id: profile.id, query, engines }) }));
+      setResearch(await request<ResearchData>('/research', { method: 'POST', body: JSON.stringify({ profile_id: profile.id, query, mode }) }));
     } catch (e) { setResearchError(e instanceof Error ? e.message : 'Research could not run.'); setResearch(null); }
     finally { setResearchBusy(false); }
   };
@@ -129,9 +131,9 @@ export default function App() {
     const countryNames: Record<string, string> = { in: 'India', us: 'United States', gb: 'United Kingdom' };
     const asin = research.query.match(/(?:\/dp\/|\/gp\/product\/)?([A-Z0-9]{10})(?:[/?]|$)/i)?.[1]?.toUpperCase();
     const productWatch = Boolean(asin);
-    const body = { profile_id: profile.id, label: research.query.slice(0, 120), objective: productWatch ? 'product' : profile.objective, anchor_type: productWatch ? 'product' : 'geo', anchor: productWatch ? asin : countryNames[profile.country] || profile.country.toUpperCase(), topic: productWatch ? null : research.query.slice(0, 160), country: profile.country, language: profile.language, sources: productWatch ? ['amazon_product'] : ['google_search', 'google_news'] };
+    const sources = productWatch ? ['amazon_product'] : research.engines.map((engine) => engine.adapter);
+    const body = { profile_id: profile.id, label: productWatch ? `Amazon product ${asin}` : research.query.slice(0, 120), objective: productWatch ? 'product' : profile.objective, anchor_type: productWatch ? 'product' : 'geo', anchor: productWatch ? asin : countryNames[profile.country] || profile.country.toUpperCase(), topic: productWatch ? null : research.query.slice(0, 160), country: profile.country, language: profile.language, sources };
     try {
-      if (productWatch) body.label = `Amazon product ${asin}`;
       const created = await request<Watch>('/watches', { method: 'POST', body: JSON.stringify(body) });
       setWatches((current) => [created, ...current]);
       notify(`Now watching ${created.label}. Run Scan now when you want an update.`);
@@ -199,7 +201,7 @@ export default function App() {
     {showMobileNav && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setShowMobileNav(false)} />}
     <main className="main-area">
       <header className="topbar"><button className="icon-button mobile-menu" aria-label="Open menu" onClick={() => setShowMobileNav(true)}><Menu size={19} /></button><div className="breadcrumb"><button onClick={() => { setPage('home'); setSearch(''); setSearchOpen(false); }}>Your feed</button><span>/</span><b>{page === 'research' ? 'Research' : tier === 'all' ? 'For you' : tier === 'high' ? 'High signal' : 'Quiet'}</b></div><div className="top-actions"><form className={`searchbox${searchOpen ? ' searchbox-open' : ''}`} onSubmit={(event) => void runResearch(event)}><Search className="search-icon" size={16} /><button className="search-toggle" type="button" aria-label="Open search" onClick={() => { setSearchOpen(true); setPage('research'); }}><Search size={17} /></button><input autoFocus={searchOpen} value={search} onChange={(e) => setSearch(e.target.value)} onFocus={() => setPage('research')} placeholder="Search a topic, company, product or market…" aria-label="Search the public web" /><button className="search-submit" type="submit" aria-label="Search" disabled={researchBusy}><ArrowRight size={15} /></button><kbd>⌘ K</kbd></form><button className="icon-button" title="How BotherHub works" onClick={() => notify('Search combines live Google Search and Google News results, then connects them to your saved interests and prior scans. Relevance is a heuristic.')}><CircleHelp size={18} /></button><button className="avatar top-avatar" title={profile?.label}>{profile?.label?.slice(0, 1).toUpperCase()}</button></div></header>
-      {page === 'research' ? <ResearchPage profile={profile!} query={search} data={research} busy={researchBusy} error={researchError} onSearch={(preset) => void runResearch(undefined, preset)} onWatch={() => void createResearchWatch()} watches={watches} onOpenSignal={(story) => setSelected(story)} /> : <div className="feed-wrap">
+      {page === 'research' ? <ResearchPage profile={profile!} query={search} mode={researchMode} setMode={setResearchMode} data={research} busy={researchBusy} error={researchError} onSearch={(preset, mode) => void runResearch(undefined, preset, mode)} onWatch={() => void createResearchWatch()} watches={watches} onOpenSignal={(story) => setSelected(story)} /> : <div className="feed-wrap">
         <div className="feed-heading"><div className="feed-heading-copy"><div className="date-line">{todayLabel()}</div><h1>Your signal, <em>in context.</em></h1><p>Changes from across the web, filtered through what matters to you.</p><div className="hero-watchline"><Target size={14} /> Following {watches.length} watch{watches.length === 1 ? '' : 'es'} <span>·</span> {profile?.profile_type === 'business' ? 'Founder lens' : 'Personal lens'}</div></div><div className="feed-hero-art"><SignalArt /></div><button className="scan-button" onClick={() => void scanNow()} disabled={busy}><span className={busy ? 'scan-orbit spinning' : 'scan-orbit'}><Activity size={16} /></span>{busy ? 'Scanning…' : 'Scan now'} <ArrowRight size={15} /></button></div>
         <div className="refresh-line"><Clock3 size={13} /><span>{scan?.status === 'complete' ? 'Just refreshed' : scan?.status === 'partial' ? 'Scan finished with some source errors' : providerReady === false ? 'Scrapingdog key not configured · live scans unavailable' : 'On-demand monitoring'}</span><i />{watches.length} active watch{watches.length === 1 ? '' : 'es'}<button onClick={() => notify('BotherHub scans when you ask. Continuous monitoring is on the roadmap.')}>How scanning works</button></div>
         {error && <div className="error-banner" role="alert"><X size={16} />{error}<button onClick={() => setError('')}>Dismiss</button></div>}
@@ -227,13 +229,20 @@ export default function App() {
   </div>;
 }
 
-function ResearchPage({ profile, query, data, busy, error, onSearch, onWatch, watches, onOpenSignal }: { profile: Profile; query: string; data: ResearchData | null; busy: boolean; error: string; onSearch: (preset?: string) => void; onWatch: () => void; watches: Watch[]; onOpenSignal: (story: Story) => void }) {
+function ResearchPage({ profile, query, mode, setMode, data, busy, error, onSearch, onWatch, watches, onOpenSignal }: { profile: Profile; query: string; mode: ResearchMode; setMode: (mode: ResearchMode) => void; data: ResearchData | null; busy: boolean; error: string; onSearch: (preset?: string, mode?: ResearchMode) => void; onWatch: () => void; watches: Watch[]; onOpenSignal: (story: Story) => void }) {
   const [filter, setFilter] = useState('all');
+  useEffect(() => setFilter('all'), [data?.searched_at]);
   const sources = data?.sources.filter((source) => filter === 'all' || source.engines.includes(filter)) || [];
   const countryName: Record<string, string> = { in: 'India', us: 'United States', gb: 'United Kingdom' };
   const queryAsin = query.match(/(?:\/dp\/|\/gp\/product\/)?([A-Z0-9]{10})(?:[/?]|$)/i)?.[1]?.toUpperCase();
   const watched = watches.some((watch) => watch.active && (watch.label.toLowerCase() === query.trim().toLowerCase() || Boolean(queryAsin && watch.anchor.toUpperCase() === queryAsin)));
-  const adapterName = (value: string) => ({ google_search: 'Google Search', google_news: 'Google News', amazon_product: 'Amazon Product' }[value] || value.replaceAll('_', ' '));
+  const adapterName = (value: string) => ({ google_search: 'Google Search', google_news: 'Google News', google_trends: 'Google Trends', google_shopping: 'Google Shopping', google_jobs: 'Google Jobs', amazon_product: 'Amazon Product' }[value] || value.replaceAll('_', ' '));
+  const modes: { id: ResearchMode; label: string; icon: typeof Search; detail: string; credits: string }[] = [
+    { id: 'web', label: 'Web & News', icon: Globe2, detail: 'Company, market and public web changes', credits: '~10 credits' },
+    { id: 'trends', label: 'Trend movement', icon: TrendingUp, detail: 'Google Trends relative interest over time', credits: '~10 credits' },
+    { id: 'products', label: 'Product prices', icon: PackageSearch, detail: 'Shopping listings, or exact Amazon ASIN', credits: '5–10 credits' },
+    { id: 'jobs', label: 'Hiring signals', icon: Activity, detail: 'Public job listings by company and location', credits: '~5 credits' },
+  ];
   const signalStory = (signal: ResearchData['related_signals'][number]): Story => ({
     id: signal.id, title: signal.title, event_kind: 'changed', what_changed: signal.what_changed,
     why_may_matter: signal.why_may_matter, counter_evidence: '', tier: 'worth_noting', priority: 0,
@@ -246,15 +255,20 @@ function ResearchPage({ profile, query, data, busy, error, onSearch, onWatch, wa
     <section className="research-heading">
       <div className="research-heading-copy"><div className="research-location"><Compass size={15} /> {countryName[profile.country] || profile.country.toUpperCase()} · {profile.profile_type === 'business' ? 'Business lens' : 'Personal lens'}</div>
         <h1>{data ? <>The web around <em>{data.query}</em></> : <>Explore a topic<br /><em>in context.</em></>}</h1>
-        <p>Search results connected to your interests, watches and previously observed changes.</p>
+        <p>Choose the signal you want to investigate. Results are localized to {countryName[profile.country] || profile.country.toUpperCase()} and ranked against your interests.</p>
       </div>
-      <button className="research-run" onClick={() => onSearch()} disabled={busy || query.trim().length < 2}>{busy ? <><LoaderCircle size={16} className="spinning" /> Searching…</> : <><Search size={16} /> Search the web <ArrowRight size={15} /></>}</button>
+      <button className="research-run" onClick={() => onSearch(undefined, mode)} disabled={busy || query.trim().length < 2}>{busy ? <><LoaderCircle size={16} className="spinning" /> Searching…</> : <><Search size={16} /> Run research <ArrowRight size={15} /></>}</button>
+    </section>
+    <section className="research-mode-picker" aria-label="Choose research signal">
+      <div className="research-mode-options" role="group" aria-label="Research mode">{modes.map((item) => { const Icon = item.icon; return <button key={item.id} className={mode === item.id ? 'active' : ''} aria-pressed={mode === item.id} onClick={() => setMode(item.id)}><Icon size={15} /><span><b>{item.label}</b><small>{item.detail}</small></span></button>; })}</div>
+      <div className="research-mode-budget"><span>ESTIMATED COST</span><b>{mode === 'products' && /(?:\/dp\/|\/gp\/product\/)?[A-Z0-9]{10}(?:[/?]|$)/i.test(query) ? '~1 credit · Amazon Product' : modes.find((item) => item.id === mode)?.credits}</b><small>per request · provider estimate</small></div>
     </section>
     {error && <div className="error-banner" role="alert"><X size={16} />{error}</div>}
     {busy && <div className="research-loading"><span className="scan-orbit spinning"><Activity size={16} /></span><div><b>Gathering context</b><small>Checking web and news sources, then matching your saved context.</small></div></div>}
-    {!data && !busy && !error && <div className="research-empty"><div className="empty-art"><Compass size={25} /></div><h2>Search beyond the headline.</h2><p>Try a live web query. These shortcuts run against the currently available sources; unavailable providers are never simulated.</p><div className="playground-prompts"><button onClick={() => onSearch('AI agent launches India')}>Company / market movement <ArrowRight size={13} /></button><button onClick={() => onSearch('electric vehicle demand India')}>Emerging topic <ArrowRight size={13} /></button><button onClick={() => onSearch('Amazon product reviews India')}>Product / review research <ArrowRight size={13} /></button></div></div>}
+    {!data && !busy && !error && <div className="research-empty"><div className="empty-art"><Compass size={25} /></div><h2>Search beyond the headline.</h2><p>Try a live query. BotherHub selects a source designed for the signal you chose, then connects results to your saved context.</p><div className="playground-prompts"><button onClick={() => onSearch('AI agent launches', 'web')}>Company / market movement <ArrowRight size={13} /></button><button onClick={() => onSearch('electric vehicle demand', 'trends')}>Emerging topic <ArrowRight size={13} /></button><button onClick={() => onSearch('wireless headphones', 'products')}>Product price comparison <ArrowRight size={13} /></button><button onClick={() => onSearch('AI engineer', 'jobs')}>Hiring activity <ArrowRight size={13} /></button></div></div>}
     {data && <>
-      <div className="research-meta"><span><Clock3 size={13} /> Searched {new Date(data.searched_at).toLocaleString()}</span><i />{data.sources.length} unique source{data.sources.length === 1 ? '' : 's'} after URL deduplication <span>Search region: {countryName[data.context.country] || data.context.country.toUpperCase()}</span><span className="research-heuristic">Relevance ranking · heuristic</span></div>
+      <div className="research-meta"><span><Clock3 size={13} /> Searched {new Date(data.searched_at).toLocaleString()}</span><i />{data.sources.length} unique source{data.sources.length === 1 ? '' : 's'} after URL deduplication <span>{modes.find((item) => item.id === data.mode)?.label || 'Web research'} · {countryName[data.context.country] || data.context.country.toUpperCase()}</span><span className="research-heuristic">Relevance ranking · heuristic</span></div>
+      {data.engines.some((engine) => engine.error) && <div className="provider-warning" role="status"><Activity size={15} /><span><b>{data.engines.filter((engine) => engine.error).map((engine) => adapterName(engine.adapter)).join(', ')} could not respond on this request.</b> Available source results are shown below; BotherHub does not fill in missing provider data.</span></div>}
       <div className="research-layout">
         <section className="research-results">
           <div className="research-section-head"><div><h2>Evidence gathered</h2><p>Pages found by the selected live sources</p></div><button className="watch-query" onClick={onWatch} disabled={watched || busy}>{watched ? <><Check size={15} /> Watching</> : <><Plus size={15} /> {/(?:\/dp\/|\/gp\/product\/)?[A-Z0-9]{10}(?:[/?]|$)/i.test(query) ? 'Watch price & stock' : 'Watch this context'}</>}</button></div>
@@ -267,13 +281,15 @@ function ResearchPage({ profile, query, data, busy, error, onSearch, onWatch, wa
           </div>
           <details className="research-trace"><summary>View request trace</summary>{data.engines.map((engine) => <div key={engine.adapter}><b>{adapterName(engine.adapter)}</b><code>{engine.endpoint} · {Object.entries(engine.params).map(([key, value]) => `${key}=${value}`).join(' · ')}</code><span>{engine.status_code ? `HTTP ${engine.status_code}` : 'No HTTP response'} · {engine.credits ?? '—'} documented credits estimate</span>{engine.error && <small>{engine.error}</small>}</div>)}</details>
           <div className="research-filters" aria-label="Filter research sources">
-            {[['all', 'All sources'], ['google_search', 'Web'], ['google_news', 'News'], ['amazon_product', 'Product']].filter(([id]) => id === 'all' || data.engines.some((engine) => engine.adapter === id)).map(([id, label]) => <button key={id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}{id === 'all' && <span>{data.sources.length}</span>}</button>)}
+            {[['all', 'All sources'], ['google_search', 'Web'], ['google_news', 'News'], ['google_trends', 'Trends'], ['google_shopping', 'Shopping'], ['google_jobs', 'Jobs'], ['amazon_product', 'Amazon']].filter(([id]) => id === 'all' || data.engines.some((engine) => engine.adapter === id)).map(([id, label]) => <button key={id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}{id === 'all' && <span>{data.sources.length}</span>}</button>)}
           </div>
           {sources.length ? <div className="research-source-list">{sources.map((source) => <article className="research-source" key={source.url}>
             <div className="research-source-top"><span className="source-domain"><Globe2 size={13} />{source.domain}</span><span>{source.published_at ? `Published ${source.published_at}` : `Seen ${timeAgo(source.observed_at)}`}</span><span className="source-engine-tags">{source.engines.map((engine) => <i key={engine}>{adapterName(engine)}</i>)}</span></div>
             <a className="research-source-title" href={source.url} target="_blank" rel="noreferrer">{source.title}<ArrowUpRight size={16} /></a>
             {source.snippet && <p>{source.snippet}</p>}
-            {(source.price || source.availability) && <div className="product-observation"><PackageSearch size={14} />Observed listing {source.price && <b>{source.price}</b>}{source.availability && <span>{source.availability}</span>}<small>Current observation only · no price history yet</small></div>}
+            {source.trend_series?.length ? <TrendChart source={source} /> : null}
+            {(source.price || source.availability || source.seller || source.rating) && <div className="product-observation"><PackageSearch size={14} />Observed listing {source.price != null && <b>{source.price}</b>}{source.availability && source.availability !== 'unknown' && <span>{source.availability}</span>}{source.seller && <span>Seller: {source.seller}</span>}{source.rating != null && <span>Rating {source.rating}{source.reviews ? ` · ${source.reviews} reviews` : ''}</span>}<small>Point-in-time result · repeat scans establish history</small></div>}
+            {source.company && <div className="job-observation"><b>{source.company}</b>{source.location && <span>{source.location}</span>}{source.job_extensions?.length ? <small>{source.job_extensions.join(' · ')}</small> : null}</div>}
             <div className="research-source-foot"><span>Relevance: {source.relevance.toFixed(0)} <small>heuristic</small></span><span>{source.why_ranked.join(' · ')}</span><a href={source.url} target="_blank" rel="noreferrer">Open source <ArrowRight size={13} /></a></div>
           </article>)}</div> : <div className="research-no-results"><Search size={20} /><b>{data.engines.every((engine) => engine.error) ? 'Search sources could not be reached.' : filter === 'all' ? 'No source pages were returned.' : `No ${filter === 'google_news' ? 'news' : filter === 'amazon_product' ? 'product' : 'web'} results in this search.`}</b><span>{data.engines.find((engine) => engine.error)?.error || 'Try a more specific query or scan again later.'}</span></div>}
         </section>
@@ -281,11 +297,17 @@ function ResearchPage({ profile, query, data, busy, error, onSearch, onWatch, wa
           <section className="context-block"><div className="context-title"><Layers3 size={16} /><h2>Your lens</h2></div><p>Results are ranked for <b>{data.context.profile_label}</b> using this {profile.profile_type === 'business' ? 'business' : 'personal'} profile.</p><div className="context-chips">{data.context.interests.length ? data.context.interests.map((interest) => <span key={interest}>{interest}</span>) : <span>No interests added yet</span>}</div></section>
           <section className="context-block"><div className="context-title"><Target size={16} /><h2>Connected contexts</h2></div>{data.related_watches.length ? data.related_watches.map((watch) => <div className="context-link" key={watch.id}><span className="context-link-icon"><Radio size={14} /></span><span><b>{watch.label}</b><small>{watch.topic || watch.anchor}</small><i>Shared terms: {watch.shared_terms.join(', ')}</i></span></div>) : <p className="context-muted">No saved watch shares terms with this query yet. You can still follow this topic.</p>}</section>
           <section className="context-block"><div className="context-title"><Activity size={16} /><h2>Previously observed</h2></div>{data.related_signals.length ? data.related_signals.slice(0, 4).map((signal) => <button className="context-signal" key={signal.id} onClick={() => onOpenSignal(signalStory(signal))}><span className="context-signal-top"><MapPin size={12} />{signal.watch_label} · {timeAgo(signal.created_at)}</span><b>{signal.title}</b><small>{signal.match_terms.join(', ')} · {signal.provenance === 'seeded' ? 'Sample record' : 'Past BotherHub scan'}</small></button>) : <p className="context-muted">No matching signals from your earlier BotherHub scans. New search results remain separate from past observations.</p>}</section>
-          <p className="research-limit">Live search results are evidence from this search. Saved interests shape ranking; they do not change the source facts. Exact Amazon listing lookups require an ASIN or Amazon product URL; price history needs repeat scans.</p>
+          <p className="research-limit">Live results are evidence from this request. Saved interests shape ranking, not source facts. Trends are a relative 0–100 search-interest index, not query volume. Exact Amazon price and stock checks need an ASIN; history needs repeat scans.</p>
         </aside>
       </div>
     </>}
   </div>;
+}
+
+function TrendChart({ source }: { source: ResearchSource }) {
+  const series = source.trend_series || [];
+  const points = series.map((point, index) => `${36 + (index / Math.max(series.length - 1, 1)) * 520},${132 - Math.max(0, Math.min(100, point.value)) * 1.12}`).join(' ');
+  return <div className="trend-observation"><div className="trend-observation-head"><b>{source.metric_label || 'Google Trends relative index (0–100)'}</b><span>{source.metric_value ?? '—'}{source.metric_change != null && <em>{source.metric_change > 0 ? '+' : ''}{source.metric_change} points vs prior interval</em>}</span></div><svg viewBox="0 0 580 156" role="img" aria-label={`Google Trends relative interest over ${series.length} periods, current index ${source.metric_value ?? 'unknown'}`}><line x1="36" y1="20" x2="36" y2="132" /><line x1="36" y1="132" x2="560" y2="132" /><line className="trend-guide" x1="36" y1="76" x2="560" y2="76" /><text x="7" y="24">100</text><text x="15" y="80">50</text><text x="23" y="136">0</text>{series.length > 1 && <polyline points={points} />}{series.length === 1 && <circle cx="36" cy={132 - Math.max(0, Math.min(100, series[0].value)) * 1.12} r="4" />}<text x="36" y="151">{series[0]?.date || 'First interval'}</text><text x="560" y="151" textAnchor="end">{series[series.length - 1]?.date || 'Latest interval'}</text></svg><small>Relative search interest; 100 is the peak within the selected period. This is not absolute search volume.</small></div>;
 }
 
 function Login({ email, setEmail, error, onContinue, onDemo }: { email: string; setEmail: (s: string) => void; error: string; onContinue: (e: FormEvent) => void; onDemo: () => void }) {

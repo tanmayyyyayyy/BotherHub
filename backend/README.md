@@ -9,14 +9,11 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
-set -a
-source .env
-set +a
+cp -n .env.example .env
 uvicorn app.main:app --reload --port 8001
 ```
 
-Set `SCRAPINGDOG_API_KEY` in `.env` (never put it in frontend code). Or export it in the shell before starting Uvicorn.
+Set `SCRAPINGDOG_API_KEY` in `.env` (never put it in frontend code). The backend loads this file at startup; an existing shell environment value takes precedence.
 
 API docs: `http://localhost:8001/docs`. The SQLite database is created at `backend/data/botherhub.sqlite3`. Default demo profiles are `founder`, `shopper`, and `neutral`.
 
@@ -63,7 +60,23 @@ Exact Amazon product + price condition:
 
 For a restock alert, use `condition: {"type":"restocked"}`. The backend only fires it after the same listing is explicitly observed as `out_of_stock` and later `in_stock`; a first in-stock observation is not a restock.
 
-Every search is anchored by company/product or geography + topic. No provider calls run while creating a watch. Only Scan now (`POST /api/v1/scans`) makes calls. Per-call credits are recorded as documentation estimates because account-usage reconciliation is not implemented; the API never claims they are actual charges.
+Every watch is anchored by a company/product or geography + topic. Creating a watch makes no provider calls; research (`POST /api/v1/research`) and Scan now (`POST /api/v1/scans`) call the selected provider APIs. Per-call credits are recorded as documentation estimates because account-usage reconciliation is not implemented; the API never claims they are actual charges.
+
+## Provider selection
+
+Research uses a capability-specific route so each query avoids unrelated API calls:
+
+| User intent | Scrapingdog API | Estimated credits/request |
+|---|---|---:|
+| General web + news | Google Search + Google News v2 | 5 + 5 |
+| Trend movement | Google Trends + Google Search evidence | 5 + 5 |
+| Product name comparison | Google Shopping | 10 |
+| Exact Amazon ASIN | Amazon Product | 1 |
+| Hiring signals | Google Jobs | 5 |
+
+Queries use the profile's country and language. Trends is scoped by `geo`; Shopping uses a country-specific Google domain; Jobs uses country and language. Credit counts are provider-documentation estimates, not account-confirmed charges. BotherHub uses deterministic relevance ranking instead of an extra LLM call, keeping evidence traceable and the request path lower-cost.
+
+`GET /api/v1/providers/health` reports whether Scrapingdog is configured and the latest status of each scan provider. It never returns the credential.
 
 ## Decision logic
 
@@ -75,7 +88,7 @@ Every search is anchored by company/product or geography + topic. No provider ca
 
 ## MVP limits
 
-- Live adapters: Google Search, Google News, and Amazon Product by ASIN. Confirm sponsor-key access and India results before the demo.
+- Live adapters: Google Search, Google News, Google Trends, Google Shopping, Google Jobs, and Amazon Product by exact ASIN. Confirm event-key access and India coverage with the smoke test; adapter presence alone does not prove account access.
 - Amazon Product documents price and availability fields, but the hackathon key's access and a real stock transition are unverified until smoke-tested. Missing status is `unknown`; never present a seeded transition as live stock evidence. [Scrapingdog Amazon Product docs](https://www.scrapingdog.com/documentation/amazon-product-scraper/)
 - Scans are on demand. Scheduled polling and browser extension are Phase 2.
 - Ranking weights are v0 heuristics; feedback is stored but does not train weights.

@@ -6,7 +6,12 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
+from pathlib import Path
+from urllib.parse import urlencode, urlparse
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .db import dumps, init_db, loads, transaction
 from .scoring import rank_story
-from .scrapingdog import ProviderError, search
+from .scrapingdog import PROVIDERS, ProviderError, request_params, search
 
 
 def now():
@@ -73,13 +78,13 @@ class WatchCreate(BaseModel):
     topic: str | None = Field(default=None, max_length=160)
     country: str = Field(default="in", min_length=2, max_length=2)
     language: str = Field(default="en", min_length=2, max_length=5)
-    sources: list[str] = Field(default_factory=lambda: ["google_search", "google_news"], max_length=2)
+    sources: list[str] = Field(default_factory=lambda: ["google_search", "google_news"], max_length=4)
     condition: dict | None = None
 
     @field_validator("sources")
     @classmethod
     def supported_sources(cls, value):
-        allowed = {"google_search", "google_news", "amazon_product"}
+        allowed = set(PROVIDERS)
         if not value or len(set(value)) != len(value) or not set(value) <= allowed:
             raise ValueError("Sources must be unique supported adapters")
         return value
@@ -105,7 +110,8 @@ class ScanCreate(BaseModel):
 class ResearchCreate(BaseModel):
     profile_id: str
     query: str = Field(min_length=2, max_length=200)
-    engines: list[str] = Field(default_factory=lambda: ["google_search", "google_news"], min_length=1, max_length=3)
+    mode: str = Field(default="web", pattern="^(web|trends|products|jobs)$")
+    engines: list[str] | None = Field(default=None, min_length=1, max_length=4)
 
     @field_validator("query")
     @classmethod
@@ -118,8 +124,8 @@ class ResearchCreate(BaseModel):
     @field_validator("engines")
     @classmethod
     def supported_engines(cls, value):
-        allowed = {"google_search", "google_news", "amazon_product"}
-        if not value or len(set(value)) != len(value) or not set(value) <= allowed:
+        allowed = set(PROVIDERS)
+        if value is not None and (len(set(value)) != len(value) or not set(value) <= allowed):
             raise ValueError("Choose unique supported research engines")
         return value
 
@@ -172,6 +178,14 @@ def query_for(watch):
     return f'"{anchor}" {topic}'.strip()
 
 
+def query_for_adapter(watch, adapter):
+    if adapter == "google_trends":
+        if watch["anchor_type"] == "geo":
+            return (watch.get("topic") or "").strip()
+        return " ".join(filter(None, [watch["anchor"].strip(), (watch.get("topic") or "").strip()]))
+    return query_for(watch)
+
+
 def demo_results(watch, adapter):
     q = query_for(watch)
     anchor = watch["anchor"]
@@ -209,7 +223,7 @@ def normalize_result(item, watch, provenance, adapter):
         amazon_domain = {"us": "com", "gb": "co.uk"}.get(watch["country"], watch["country"])
         url = f"https://www.amazon.{amazon_domain}/dp/{asin}" if asin else ""
     else:
-        url = clean_text(item.get("link") or item.get("url"), 1000)
+        url = clean_text(item.get("link") or item.get("product_link") or item.get("url"), 1000)
     canonical = canonical_url(url)
     if not canonical:
         return None
@@ -217,17 +231,29 @@ def normalize_result(item, watch, provenance, adapter):
     snippet = clean_text(item.get("snippet") or item.get("description"), 2000)
     published_at = item.get("date") or item.get("published_at")
     source = clean_text(item.get("source") or urlparse(url).hostname, 120)
-    price_minor, currency = parse_money(item.get("price"), item.get("price_symbol")) if adapter == "amazon_product" else (None, None)
+    raw_price = item.get("price") or item.get("extracted_price")
+    price_minor, currency = parse_money(raw_price, item.get("price_symbol")) if adapter in {"amazon_product", "google_shopping"} else (None, None)
+    if adapter == "google_shopping" and currency is None:
+        currency = {"in": "INR", "us": "USD", "gb": "GBP"}.get(watch["country"].lower())
     raw_availability = clean_text(item.get("availability_status"), 100).lower() if adapter == "amazon_product" else ""
     availability = "in_stock" if raw_availability == "in stock" or raw_availability == "available" else "out_of_stock" if any(x in raw_availability for x in ("out of stock", "unavailable", "temporarily out")) else "unknown"
     if adapter == "amazon_product":
         snippet = clean_text(" ".join([str(item.get("price") or ""), str(item.get("availability_status") or "")]), 500)
+    elif adapter == "google_shopping":
+        snippet = clean_text(" · ".join(filter(None, [str(item.get("source") or ""), str(item.get("price") or ""), f"Rating {item['rating']}" if item.get("rating") is not None else ""])), 500)
+    elif adapter == "google_jobs":
+        extensions = item.get("extensions") or []
+        snippet = clean_text(" · ".join(filter(None, [str(item.get("company_name") or ""), str(item.get("location") or ""), " · ".join(map(str, extensions)) if isinstance(extensions, list) else str(extensions)])), 1000)
+    elif adapter == "google_trends":
+        snippet = clean_text(item.get("snippet"), 500)
+    metric = item.get("metric_value")
+    content_hash = stable_hash(canonical, title, snippet, price_minor, availability, metric, item.get("seller") or item.get("source"))
     return {
         "adapter": adapter, "source_url": url, "domain": urlparse(url).hostname or "", "title": title or url,
-        "snippet": snippet, "source_type": "retailer" if adapter == "amazon_product" else "official" if (watch["anchor"].lower() in (urlparse(url).hostname or "").lower()) else "news",
-        "published_at": published_at, "observed_at": now(), "content_hash": stable_hash(canonical, title, snippet),
+        "snippet": snippet, "source_type": "retailer" if adapter in {"amazon_product", "google_shopping"} else "job_search" if adapter == "google_jobs" else "trend_series" if adapter == "google_trends" else "official" if (watch["anchor"].lower() in (urlparse(url).hostname or "").lower()) else "news",
+        "published_at": published_at, "observed_at": now(), "content_hash": content_hash,
         "price_minor": price_minor, "currency": currency, "availability": availability,
-        "query": query_for(watch), "payload": {"source": source}, "provenance": provenance,
+        "query": query_for(watch), "payload": {key: item.get(key) for key in ("source", "rating", "reviews", "seller", "company_name", "location", "via", "extensions", "trend_series", "metric_value", "metric_change", "metric_label") if item.get(key) is not None}, "provenance": provenance,
     }
 
 
@@ -269,14 +295,32 @@ def create_ripple(db, story, watch):
 
 @app.get("/api/v1/health")
 def health():
-    return {"ok": True, "service": "botherhub-api", "live_scrapingdog_configured": bool(os.getenv("SCRAPINGDOG_API_KEY"))}
+    return {"ok": True, "service": "botherhub-api", "live_scrapingdog_configured": bool(os.getenv("SCRAPINGDOG_API_KEY", "").strip())}
+
+
+@app.get("/api/v1/providers/health")
+def provider_health():
+    with transaction() as db:
+        rows = db.execute("SELECT adapter,status_code,latency_ms,error,created_at FROM provider_calls ORDER BY created_at DESC").fetchall()
+    latest = {}
+    for row in rows:
+        latest.setdefault(row["adapter"], dict(row))
+    return {"configured": bool(os.getenv("SCRAPINGDOG_API_KEY", "").strip()),
+            "providers": [{"id": key, **value, "last_call": latest.get(key)} for key, value in PROVIDERS.items()]}
 
 
 @app.post("/api/v1/research")
 def research(body: ResearchCreate):
     """Search live public sources, then connect the evidence to this profile's saved context."""
     asin = re.search(r"(?:/DP/|/GP/PRODUCT/)?([A-Z0-9]{10})(?:[/?]|$)", body.query.upper())
-    if "amazon_product" in body.engines and not asin:
+    mode_engines = {
+        "web": ["google_search", "google_news"],
+        "trends": ["google_trends", "google_search"],
+        "products": ["amazon_product"] if asin else ["google_shopping"],
+        "jobs": ["google_jobs"],
+    }
+    engines = body.engines or mode_engines[body.mode]
+    if "amazon_product" in engines and not asin:
         raise HTTPException(422, "Amazon Product search needs an exact ASIN or Amazon product URL")
 
     with transaction() as db:
@@ -289,15 +333,15 @@ def research(body: ResearchCreate):
         ).fetchall()]
 
     country_names = {"in": "India", "us": "United States", "gb": "United Kingdom"}
-    localized_query = f"{body.query} {country_names.get(profile['country'], profile['country'].upper())}"
+    country_name = country_names.get(profile["country"], profile["country"].upper())
+    localized_query = f"{body.query} {country_name}"
 
     def fetch_engine(adapter):
-        endpoint = {"google_search": "/google", "google_news": "/google_news/v2", "amazon_product": "/amazon/product"}[adapter]
-        request_query = localized_query
-        params = {"query": request_query, "country": profile["country"], "language": profile["language"]}
-        if adapter == "amazon_product":
-            params = {"asin": asin.group(1), "country": profile["country"]}
+        endpoint = PROVIDERS[adapter]["endpoint"]
+        request_query = body.query if adapter in {"google_trends", "google_shopping"} else localized_query
+        params = {}
         try:
+            params = request_params(adapter, request_query, profile["country"], profile["language"], {"anchor": body.query})
             actual_endpoint, safe_params, credits, latency, status_code, results = search(
                 adapter, request_query, profile["country"], profile["language"],
                 {"anchor": body.query} if adapter == "amazon_product" else None,
@@ -312,15 +356,21 @@ def research(body: ResearchCreate):
                     "credits": None, "credits_source": "documented_estimate", "error": str(exc),
                     "results": []}
 
-    with ThreadPoolExecutor(max_workers=len(body.engines)) as pool:
-        engine_rows = list(pool.map(fetch_engine, body.engines))
+    with ThreadPoolExecutor(max_workers=len(engines)) as pool:
+        engine_rows = list(pool.map(fetch_engine, engines))
 
     # Merge duplicate URLs while retaining which engines surfaced each page.
     merged = {}
     observed_at = now()
     for engine in engine_rows:
         for item in engine["results"]:
-            url = clean_text(item.get("link") or item.get("url"), 1000)
+            url = clean_text(item.get("link") or item.get("product_link") or item.get("url"), 1000)
+            if engine["adapter"] == "amazon_product" and asin:
+                amazon_domain = {"us": "com", "gb": "co.uk"}.get(profile["country"], profile["country"])
+                url = f"https://www.amazon.{amazon_domain}/dp/{asin.group(1)}"
+            if engine["adapter"] == "google_jobs" and not url:
+                job_query = " ".join(filter(None, [item.get("title"), item.get("company_name"), localized_query]))
+                url = "https://www.google.com/search?" + urlencode({"ibp": "htl;jobs", "q": job_query})
             canonical = canonical_url(url)
             if not canonical:
                 continue
@@ -329,8 +379,13 @@ def research(body: ResearchCreate):
                 entry = {"url": url, "canonical": canonical, "title": clean_text(item.get("title") or item.get("main_title"), 500),
                          "snippet": clean_text(item.get("snippet") or item.get("description") or item.get("summary"), 1600),
                          "domain": urlparse(url).hostname or "", "published_at": item.get("date") or item.get("published_at"),
-                         "observed_at": observed_at, "engines": [], "price": item.get("price"),
-                         "availability": item.get("availability_status"), "provenance": "live"}
+                         "observed_at": observed_at, "engines": [], "price": item.get("price") or item.get("extracted_price"),
+                         "availability": item.get("availability_status"), "seller": item.get("seller") or item.get("source"),
+                         "rating": item.get("rating"), "reviews": item.get("reviews"),
+                         "company": item.get("company_name"), "location": item.get("location"),
+                         "job_extensions": item.get("extensions") if engine["adapter"] == "google_jobs" else None,
+                         "trend_series": item.get("trend_series"), "metric_value": item.get("metric_value"),
+                         "metric_change": item.get("metric_change"), "metric_label": item.get("metric_label"), "provenance": "live"}
                 merged[canonical] = entry
             if engine["adapter"] not in entry["engines"]:
                 entry["engines"].append(engine["adapter"])
@@ -394,14 +449,16 @@ def research(body: ResearchCreate):
                                     "anchor": watch["anchor"], "shared_terms": sorted(overlap)})
     related_watches.sort(key=lambda item: len(item["shared_terms"]), reverse=True)
 
-    return {"query": body.query, "localized_query": localized_query, "searched_at": observed_at,
+    return {"query": body.query, "localized_query": localized_query, "mode": body.mode, "searched_at": observed_at,
             "context": {"profile_label": profile["label"], "profile_type": profile["profile_type"],
                         "objective": profile["objective"], "country": profile["country"],
                         "language": profile["language"], "interests": profile["preferences"].get("interests", [])},
             "engines": [{key: row[key] for key in ("adapter", "endpoint", "params", "status_code", "latency_ms", "result_count", "credits", "credits_source", "error")} for row in engine_rows],
             "sources": sources, "related_watches": related_watches[:8], "related_signals": related_signals[:8],
             "limits": ["Search ranking is a heuristic, not a confidence score.",
-                       "Related signals come from your prior BotherHub scans; they are not new web evidence."]}
+                       "Related signals come from your prior BotherHub scans; they are not new web evidence.",
+                       "Google Trends values are a relative 0–100 index, not absolute search volume.",
+                       "Product price and availability are point-in-time provider observations; repeated scans are needed for history."]}
 
 
 @app.get("/api/v1/profiles")
@@ -500,7 +557,7 @@ def create_plan(body: PlanCreate):
     with transaction() as db:
         if not db.execute("SELECT 1 FROM profiles WHERE id=?", (body.profile_id,)).fetchone():
             raise HTTPException(404, "Profile not found")
-        per_call = {"google_search": 5, "google_news": 5, "amazon_product": 5 if body.country.lower() != "us" else 1}
+        per_call = {key: value["credits"] for key, value in PROVIDERS.items()}
         estimate = sum(per_call[s] for s in body.sources)
         plan = body.model_dump()
         db.execute("INSERT INTO plans(id,profile_id,plan_json,state,created_at) VALUES (?,?,?,?,?)", (pid, body.profile_id, dumps(plan), "proposed", now()))
@@ -590,23 +647,24 @@ def _execute_scan_inner(scan_id, profile_id, mode, watch_data, scan_started):
     call_summaries = []
     had_success, had_error = False, False
     for watch in watch_data:
-        query = query_for(watch)
         for adapter in watch["sources"]:
+            query = query_for_adapter(watch, adapter)
             call_id = uid("cal")
-            endpoint = {"google_search": "/google", "google_news": "/google_news/v2", "amazon_product": "/amazon/product"}[adapter]
+            endpoint = PROVIDERS[adapter]["endpoint"]
             provenance = "seeded" if mode == "seeded" else "live"
             status_code = None
             latency = 0
             results = []
             error = None
-            credits = 5.0
+            credits = float(PROVIDERS[adapter]["credits"])
             credits_source = "documented_estimate"
-            safe_params = ({"asin": re.search(r"([A-Z0-9]{10})(?:[/?]|$)", watch["anchor"].upper()).group(1), "domain": {"us": "com", "gb": "co.uk"}.get(watch["country"], watch["country"]), "country": watch["country"]}
-                           if adapter == "amazon_product" else {"query": query, "country": watch["country"], "language": watch["language"]})
+            safe_params = request_params(adapter, query, watch["country"], watch["language"], watch)
             if mode == "seeded":
                 results = demo_results(watch, adapter)
                 status_code = 200
                 had_success = True
+                credits = 0
+                credits_source = "no_provider_call"
             else:
                 try:
                     endpoint, safe_params, credits, latency, status_code, results = search(adapter, query, watch["country"], watch["language"], watch)
@@ -629,7 +687,7 @@ def _execute_scan_inner(scan_id, profile_id, mode, watch_data, scan_started):
                             (id,scan_id,watch_id,adapter,source_url,domain,title,snippet,source_type,published_at,observed_at,content_hash,price_minor,currency,availability,query,payload_json,provenance)
                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (obs_id, scan_id, watch["id"], adapter, obs["source_url"], obs["domain"], obs["title"], obs["snippet"], obs["source_type"], obs["published_at"], obs["observed_at"], obs["content_hash"], obs["price_minor"], obs["currency"], obs["availability"], obs["query"], dumps(obs["payload"]), provenance))
                         prior = db.execute("""SELECT s.*,o.id AS prior_observation_id,o.price_minor AS prior_price_minor,
-                            o.currency AS prior_currency,o.availability AS prior_availability
+                            o.currency AS prior_currency,o.availability AS prior_availability,o.payload_json AS prior_payload_json
                             FROM snapshots s JOIN observations o ON o.id=s.observation_id
                             WHERE s.watch_id=? AND s.source_url=? AND o.adapter=? AND s.provenance=? ORDER BY s.observed_at DESC LIMIT 1""", (watch["id"], obs["source_url"], adapter, provenance)).fetchone()
                         condition = watch.get("condition") or {}
@@ -664,6 +722,12 @@ def _execute_scan_inner(scan_id, profile_id, mode, watch_data, scan_started):
                             if prior["prior_availability"] != obs["availability"]:
                                 changes.append(f"availability {prior['prior_availability']} → {obs['availability']}")
                             what = "Observed product change: " + (", ".join(changes) or "product fields changed")
+                        elif prior and adapter == "google_shopping" and prior["prior_price_minor"] != obs["price_minor"]:
+                            what = f"Observed listing price changed: {display_money(prior['prior_price_minor'], prior['prior_currency'])} → {display_money(obs['price_minor'], obs['currency'])}."
+                        elif prior and adapter == "google_trends":
+                            old_metric = loads(prior["prior_payload_json"], {}).get("metric_value")
+                            new_metric = obs["payload"].get("metric_value")
+                            what = f"Google Trends relative index changed from {old_metric:g} to {new_metric:g} (0–100 scale)." if isinstance(old_metric, (int, float)) and isinstance(new_metric, (int, float)) else f"Google Trends series changed: {obs['snippet']}"
                         else:
                             what = ("Search result content changed between scans" if prior else "New result surfaced in this scan") + f": {obs['title']}"
                         story_id = uid("sto")

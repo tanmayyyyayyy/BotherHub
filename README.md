@@ -11,7 +11,7 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
+cp -n .env.example .env
 # Add SCRAPINGDOG_API_KEY to .env to enable live provider requests.
 uvicorn app.main:app --reload --port 8001
 ```
@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal. API docs are at `http://localhost:8001/docs`. Scans are on demand. Without a Scrapingdog key, live results are unavailable and the UI says so.
+Open the Vite URL printed in the terminal. API docs are at `http://localhost:8001/docs`. Research and scans run on demand. The Research page routes to Web & News, Trend movement, Product prices, or Hiring signals. Without a Scrapingdog key, live results are unavailable and the UI says so.
 
 ## Product docs
 
@@ -36,4 +36,4 @@ Open the Vite URL printed in the terminal. API docs are at `http://localhost:800
 
 ## MVP boundaries
 
-The live adapters are Google Search, Google News, and Amazon Product lookup by ASIN. Amazon price/availability needs repeat observations for history and transition claims. Search and story ranking are heuristics, not calibrated probabilities. Authentication, scheduled polling, and the browser extension are not implemented in this MVP.
+The connected adapters are Google Search, Google News, Google Trends, Google Shopping, Google Jobs, and Amazon Product lookup by ASIN. The live smoke test verified Search, News, Jobs, Amazon Product, and Shopping; Google Trends returned HTTP 400 with the configured account and needs provider follow-up. Amazon price/availability needs repeat observations for history and transition claims. Search and story ranking are heuristics, not calibrated probabilities. Authentication, scheduled polling, and the browser extension are not implemented in this MVP.
