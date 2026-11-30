@@ -1081,36 +1081,6 @@ export default function App() {
     setScreen('setup');
   };
 
-  const switchProfileLens = useCallback(
-    async (nextType: 'business' | 'individual') => {
-      if (!profile) return;
-      try {
-        const updated = await request<Profile>(`/profiles/${profile.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            profile_type: nextType,
-            objective: nextType === 'individual' ? 'news' : 'business',
-          }),
-        });
-        setProfile(updated);
-        setKind(nextType);
-        if (nextType === 'individual' && page === 'influencer') {
-          setPage('creator');
-        } else if (nextType === 'business' && page === 'creator') {
-          setPage('influencer');
-        }
-        notify(
-          nextType === 'individual'
-            ? 'Switched to Individual (Personal & Creator) lens.'
-            : 'Switched to Business (Founder & Brand) lens.'
-        );
-      } catch {
-        // request() already surfaces error state
-      }
-    },
-    [profile, page]
-  );
-
   if (screen === 'login') {
 
   return (
@@ -1387,7 +1357,7 @@ export default function App() {
                   <div className="profile-dropdown-head">
                     <b>{profile?.label || 'Member'}</b>
                     <small>
-                      {profile?.profile_type === 'business' ? 'Business intelligence' : 'Personal intelligence'} ·{' '}
+                      {profile?.profile_type === 'business' ? 'Business Account' : 'Individual Account'} ·{' '}
                       {profile?.country?.toUpperCase()}
                     </small>
                     <label
@@ -1433,31 +1403,6 @@ export default function App() {
                       <option value="au">Australia (AU)</option>
                       <option value="sg">Singapore (SG)</option>
                       <option value="ae">UAE (AE)</option>
-                    </select>
-
-                    <label
-                      htmlFor="profile-lens-switch"
-                      style={{ display: 'block', marginTop: 8, fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}
-                    >
-                      Active lens
-                    </label>
-                    <select
-                      id="profile-lens-switch"
-                      value={profile?.profile_type === 'individual' ? 'individual' : 'business'}
-                      onChange={(e) => void switchProfileLens(e.target.value as 'business' | 'individual')}
-                      style={{
-                        width: '100%',
-                        marginTop: 4,
-                        padding: '5px 8px',
-                        borderRadius: 8,
-                        border: '1px solid #e2e8f0',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        background: '#f8fafc',
-                      }}
-                    >
-                      <option value="business">Business (Brand & Influencer ROI)</option>
-                      <option value="individual">Individual (Personal & Creator Audit)</option>
                     </select>
                   </div>
                   <button
@@ -1552,13 +1497,12 @@ export default function App() {
           profileId={profile?.id}
           defaultCountry={profile?.country || 'us'}
         />
-      ) : page === 'influencer' ? (
+      ) : page === 'influencer' && profile?.profile_type !== 'individual' ? (
         <InfluencerEvaluator
           apiBase={API}
           profileId={profile?.id}
-          onSwitchLens={(nextType) => void switchProfileLens(nextType)}
         />
-      ) : page === 'creator' ? (
+      ) : page === 'creator' || (page === 'influencer' && profile?.profile_type === 'individual') ? (
         <CreatorAudit
           apiBase={API}
           profileId={profile?.id}
@@ -1573,7 +1517,6 @@ export default function App() {
             setLoginError('');
             setScreen('login');
           }}
-          onSwitchLens={(nextType) => void switchProfileLens(nextType)}
         />
       ) : page === 'research' ? (
         <ResearchPage

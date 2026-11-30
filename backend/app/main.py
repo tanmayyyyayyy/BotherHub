@@ -900,6 +900,10 @@ def update_profile(profile_id: str, body: ProfileUpdate):
         row = db.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Profile not found")
+        if body.profile_type is not None and body.profile_type != row["profile_type"]:
+            has_watch = db.execute("SELECT 1 FROM watches WHERE profile_id=? LIMIT 1", (profile_id,)).fetchone()
+            if has_watch is not None:
+                raise HTTPException(403, "Account type is locked: Individual cannot switch to Business and Business cannot switch to Individual.")
         d = profile_out(row)
         for key in ("label", "profile_type", "objective", "country", "language"):
             val = getattr(body, key)

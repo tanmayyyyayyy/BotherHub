@@ -388,7 +388,7 @@ export function InfluencerEvaluator({
           ratio, audience match, and Cost per Relevant View to find your #1 best influencer.
         </p>
 
-        {onSwitchLens && (
+        {false && onSwitchLens && (
           <div className="lens-switch-bar" role="group" aria-label="Mode switcher">
             <button type="button" className="lens-switch-btn is-active" aria-pressed="true">
               <Briefcase size={14} /> For Businesses: Find &amp; Evaluate Creators
@@ -397,7 +397,7 @@ export function InfluencerEvaluator({
               type="button"
               className="lens-switch-btn"
               aria-pressed="false"
-              onClick={() => onSwitchLens('individual')}
+              onClick={() => onSwitchLens?.('individual')}
             >
               <UserCheck size={14} /> For Individuals: Audit My Channel &amp; Rates
             </button>

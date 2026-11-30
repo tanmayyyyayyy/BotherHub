@@ -200,13 +200,13 @@ export function CreatorAudit({
           estimated sponsorship rate range before you pitch a brand. Estimates are not guaranteed offers.
         </p>
 
-        {onSwitchLens && (
+        {false && onSwitchLens && (
           <div className="lens-switch-bar" role="group" aria-label="Mode switcher">
             <button
               type="button"
               className="lens-switch-btn"
               aria-pressed="false"
-              onClick={() => onSwitchLens('business')}
+              onClick={() => onSwitchLens?.('business')}
             >
               <Briefcase size={14} /> For Businesses: Evaluate Creators
             </button>
