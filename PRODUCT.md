@@ -21,7 +21,7 @@ The product emphasizes what changed for a selected user, links each story to its
 Hackathon MVP using on-demand scans through Scrapingdog. Users choose a profile objective, interests, and an anchored watch, then review a focused feed and scan log.
 
 ## Capabilities and Constraints
-Existing backend supports profiles, anchored watches, on-demand live or seeded scans, ranked feeds, evidence links, rewind snapshots, and bounded ripple follow-up. Backend authentication is not implemented; any frontend demo session must be labelled local-only. Live Scrapingdog key access and real restock transitions require event-day validation. Scheduled polling and browser extension are out of scope.
+Existing backend supports profiles, anchored watches, on-demand live or seeded scans, ranked feeds, evidence links, rewind snapshots, and bounded ripple follow-up. Email/password signup and login issue expiring sessions; the individual Creator Audit route requires one. Most other profile-scoped routes still lack account-ownership authorization and should be treated as MVP/demo flows. Live Scrapingdog key access and real restock transitions require event-day validation. Scheduled polling and browser extension are out of scope.
 
 ## Brand Commitments
 Product name: BotherHub. The current brand reference is the BotherHub lighthouse mark and Beam lighthouse guide, with a red, signal-blue, and navy palette on a light background. Use the supplied screenshot and logo/mascot HTML as visual references. Keep DM Sans body copy and editorial serif accents; label live evidence and heuristic interpretation clearly.

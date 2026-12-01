@@ -57,7 +57,7 @@
 - Google Trends is integrated, but its endpoint returned a generic HTTP 400 with the current account; the mode falls back to Search evidence and never fabricates a trend chart. Follow up with Scrapingdog support/account configuration.
 - Credit amounts are estimates from provider documentation, not account-confirmed usage. India-market coverage should be checked against the selected category.
 - Amazon Product lookup requires an ASIN/product URL; one observation is not price history. A real restock requires two observed states in order.
-- The front-end login is a local demo flow, not authentication or account security. Do not expose this build publicly without adding server-side identity, ownership checks, rate limits, and deployment security.
+- Email/password signup and login issue server-side expiring sessions; the individual Creator Audit API requires a valid session. Most other profile-scoped routes still lack ownership checks, so do not treat this MVP as a secure multi-user service. Add route-wide authorization, rate limits, and deployment security before public production use.
 - Scanning is initiated by the user. Continuous or scheduled monitoring and the browser extension are Phase 2.
 - Ranking is a transparent heuristic; it is not trained and its numeric score is not a probability. Ripple relationships are hypotheses, not causal claims.
 - The supplied design references contained sample content and metrics. Those were treated as visual examples and were not promoted as verified BotherHub results.

@@ -95,7 +95,7 @@ Queries use the profile's country and language. Trends is scoped by `geo`; Shopp
 - Scans are on demand. Scheduled polling and browser extension are Phase 2.
 - Ranking weights are v0 heuristics; feedback is stored but does not train weights.
 - Ripple follows one approved search query once, with a 24-hour expiry and no recursion. A result does not prove causality.
-- Authentication is intentionally omitted for the local single-team hackathon demo. Do not expose this server publicly without adding session ownership and rate limits.
+- Email/password signup and login issue hashed, expiring session tokens. The personal creator-audit route checks that token; most other profile-scoped routes still do not verify profile ownership. Do not treat this MVP as a secure multi-user backend without adding authorization and rate limits across those routes.
 
 ## Provenance
 
@@ -104,12 +104,12 @@ Queries use the profile's country and language. Trends is scoped by `geo`; Shopp
 ### Keyword Match
 
 In Research, select **Keyword Match** or send `mode: "keywords"` to
-`POST /api/v1/research`. The API queries Google, Bing, DuckDuckGo, and Yahoo
+`POST /api/v1/research`. The default Keyword Match mode queries Google, Bing, and Yahoo
 through Scrapingdog in parallel, deduplicates source URLs, and shows why each page matched.
 The match score weights keyword coverage (50%), title coverage (25%), exact
 phrase (20%), and discovery across search engines (5%). Cross-engine discovery is a
 ranking hint about a page's visibility. The score describes text matching.
 
-Each provider can return results independently if another is unavailable.
+Each provider can return results independently if another is unavailable. DuckDuckGo has an adapter but is not selected by the default Keyword Match route.
 Watch scans created from Keyword Match use the Google adapter. A legacy SerpApi
 Yahoo client remains in the source tree but is not used by this route.

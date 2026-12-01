@@ -45,13 +45,13 @@ flowchart LR
 | Google Play Store | Scrapingdog | App discovery in product convergence |
 | Google Maps | Scrapingdog | Local places, ratings, and address results |
 | YouTube Search | Scrapingdog | Public creator/video mentions in convergence |
-| Bing / DuckDuckGo / Yahoo Search | Scrapingdog | Additional Keyword Match SERPs; each engine can fail independently |
+| Bing / DuckDuckGo / Yahoo Search | Scrapingdog | Search adapters; default Keyword Match selects Google, Bing, and Yahoo, while DuckDuckGo remains available as an adapter |
 
 The application does not call an LLM to generate claims. Google AI Mode/Overview content is provider-supplied; BotherHub's comparison, review themes, hiring observations, relevance rank, and convergence score are deterministic heuristics. Provider credit figures are documentation estimates, not verified account charges.
 
 ## Mode routing
 
-Routing is selective to keep each request focused. General web research uses Google Search; News uses Google News; Trends uses Trends plus Search and can fall back to News; Price uses Amazon discovery and Google Shopping (exact ASIN queries use Amazon Product, with Shopping fallback); Keyword Match runs Google, Bing, DuckDuckGo, and Yahoo; SEO uses Google Search; company/business research adds only relevant news/jobs/company, ads, finance, or patents sources; local search uses Google Maps. The dedicated `POST /api/v1/intelligence/converge` route chooses product or company dimensions and runs them concurrently. A legacy SerpApi Yahoo client remains in the source tree but is not called by the current research route.
+Routing is selective to keep each request focused. General web research uses Google Search; News uses Google News; Trends uses Trends plus Search and can fall back to topic suggestions and News; Price uses Amazon discovery and Google Shopping (exact ASIN queries use Amazon Product, with Shopping fallback); default Keyword Match runs Google, Bing, and Yahoo; SEO uses Google Search; company/business research adds only relevant news/jobs/company, ads, finance, or patents sources; local search uses Google Maps. DuckDuckGo has an adapter but is not selected by the default Keyword Match route. The dedicated `POST /api/v1/intelligence/converge` route chooses product or company dimensions and runs them concurrently. A legacy SerpApi Yahoo client remains in the source tree but is not called by the current research route.
 
 ## Intelligence logic
 
@@ -67,4 +67,4 @@ Routing is selective to keep each request focused. General web research uses Goo
 - `GET /api/v1/capabilities` exposes configured capability and provider metadata; `/providers/health` shows setup and recent call status without exposing credentials.
 - Live results depend on provider account access, credentials, and upstream coverage. A provider being wired into code does not prove it is enabled for the account.
 - Raw provider payloads and raw visitor IP addresses are not exposed to the UI. IP-based region detection is country context only.
-- The local profile/demo flow is not production authentication. Add owned sessions, rate limits, durable storage, and monitored background jobs before public production use.
+- Email/password signup and login issue expiring account sessions, and personal Creator Audit checks its session token. Most profile-scoped endpoints still accept profile IDs without checking account ownership; add authorization to all such routes, rate limits, durable storage, and monitored background jobs before public production use.

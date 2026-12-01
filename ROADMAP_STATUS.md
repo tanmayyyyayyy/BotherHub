@@ -38,8 +38,8 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 
 ## Platform and launch boundaries
 
-- The backend is a local MVP with FastAPI and SQLite. Authentication, user ownership security for public hosting, scheduled workers, distributed queues, and production deployment controls are not implemented.
-- The login is a local demo flow. Do not deploy it as secure account authentication.
+- The backend is a local MVP with FastAPI and SQLite. Email/password authentication and expiring sessions exist, and the personal Creator Audit route requires a valid session. Most other profile-scoped routes still lack account-ownership checks; scheduled workers, distributed queues, and production deployment controls are also not implemented.
+- Do not treat the current login as full account security across the product. Add ownership checks to all profile-scoped routes before public multi-user hosting.
 - The Browser Extension is Phase 2.
 - Live Scrapingdog API key access was validated for five provider calls; India result coverage, account credit reconciliation, Amazon field completeness, a real out-of-stock → in-stock transition, and Google Trends availability still need event-key validation.
 - A seeded demo result is synthetic and must remain labelled as demo data. It cannot prove live source behavior.
@@ -52,7 +52,7 @@ This status maps the supplied “Web Intelligence OS” vision to the current co
 4. Add one new provider family at a time (for example trends or public job pages) only after confirming available API, terms, fields, and credit budget.
 5. Build momentum, engagement, opportunity and prediction logic only when enough comparable history exists; expose sample size and missing baseline.
 6. Add a graph view and scenario playground over those verified records.
-7. Add authentication, scheduling, quotas, and delivery channels before any public or continuous-monitoring launch.
+7. Extend ownership authorization across every profile-scoped API route, then add scheduling, quotas, and delivery channels before any public or continuous-monitoring launch.
 
 ## User-facing summary
 
