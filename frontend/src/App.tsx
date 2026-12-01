@@ -575,7 +575,8 @@ export default function App() {
             setResearchMode(savedResearch.mode);
             setPage('research');
           }
-          setScreen('feed');
+          setSetupStep(1);
+      setScreen('setup');
         })
         .catch(() => {
           if (active) setError('Could not restore your BotherHub feed. Reload to try again.');
@@ -843,7 +844,8 @@ export default function App() {
         setProfile(res.profile);
         setKind(res.profile.profile_type === 'individual' ? 'individual' : 'business');
         setRegionCountry(res.profile.country);
-        setScreen('feed');
+        setSetupStep(1);
+      setScreen('setup');
         setPage(postAuthPage);
         setPostAuthPage('home');
       }
@@ -893,7 +895,8 @@ export default function App() {
       localStorage.setItem('botherhub.profile', guest.id);
       setProfile(guest);
       setWatches([]);
-      setScreen('feed');
+      setSetupStep(1);
+      setScreen('setup');
       setPage('home');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load the regional guest feed.');
@@ -914,7 +917,8 @@ export default function App() {
       setProfile(updated);
       setEditingInterestsOnly(false);
       setAddingWatch(false);
-      setScreen('feed');
+      setSetupStep(1);
+      setScreen('setup');
       notify('Followed topics updated.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update your topics.');
@@ -967,7 +971,8 @@ export default function App() {
       localStorage.setItem('botherhub.profile', current!.id);
       setAddingWatch(false);
       setEditingInterestsOnly(false);
-      setScreen('feed');
+      setSetupStep(1);
+      setScreen('setup');
       setPage(postAuthPage);
       setPostAuthPage('home');
     } catch (e) {
@@ -1152,7 +1157,8 @@ export default function App() {
         onCancelEdit={() => {
           setAddingWatch(false);
           setEditingInterestsOnly(false);
-          setScreen('feed');
+          setSetupStep(1);
+      setScreen('setup');
         }}
         onSaveInterestsOnly={() => void saveInterestsOnly()}
         onSubmit={finishSetup}
@@ -3243,80 +3249,6 @@ function Login({
 
           <div className="auth-separator">
             <span>or explore instantly</span>
-          </div>
-
-          <div style={{ marginBottom: 12 }}>
-            <label className="region-picker-label" style={{ display: 'block', marginBottom: 6 }}>
-              Account type (personalized workspace)
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setKind('business')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 10,
-                  border: kind === 'business' ? '1.5px solid #dc2626' : '1px solid rgba(15,23,42,0.14)',
-                  background: kind === 'business' ? 'rgba(220,38,38,0.08)' : '#fff',
-                  color: kind === 'business' ? '#991b1b' : '#334155',
-                  fontWeight: 600,
-                  fontSize: 13,
-                  cursor: 'pointer',
-                }}
-              >
-                🏢 Business
-              </button>
-              <button
-                type="button"
-                onClick={() => setKind('individual')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 10,
-                  border: kind === 'individual' ? '1.5px solid #dc2626' : '1px solid rgba(15,23,42,0.14)',
-                  background: kind === 'individual' ? 'rgba(220,38,38,0.08)' : '#fff',
-                  color: kind === 'individual' ? '#991b1b' : '#334155',
-                  fontWeight: 600,
-                  fontSize: 13,
-                  cursor: 'pointer',
-                }}
-              >
-                👤 Individual
-              </button>
-            </div>
-          </div>
-
-          <div style={{ marginBottom: 12 }}>
-            <label className="region-picker-label" style={{ display: 'block', marginBottom: 6 }}>
-              Personalize your feed
-            </label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {['AI & Tech', 'Competitor launches', 'Pricing changes', 'Creator economy', 'Finance & Markets', 'E-commerce & Stock'].map((topic) => {
-                const active = interests.includes(topic);
-                return (
-                  <button
-                    key={topic}
-                    type="button"
-                    onClick={() =>
-                      setInterests(
-                        active ? interests.filter((t) => t !== topic) : [...interests, topic]
-                      )
-                    }
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 999,
-                      border: active ? '1px solid #dc2626' : '1px solid rgba(15,23,42,0.14)',
-                      background: active ? '#dc2626' : '#f8fafc',
-                      color: active ? '#fff' : '#475569',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {topic}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <label className="region-picker-label" htmlFor="guest-region">
