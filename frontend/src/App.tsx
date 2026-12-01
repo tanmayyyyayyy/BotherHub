@@ -1108,10 +1108,6 @@ export default function App() {
           }}
           country={regionCountry}
           setCountry={setRegionCountry}
-          kind={kind}
-          setKind={setKind}
-          interests={interests}
-          setInterests={setInterests}
           detectedRegion={detectedRegion}
           busy={busy || restoring}
           error={loginError || error}
@@ -3147,10 +3143,6 @@ function Login({
   setSigningUp,
   country,
   setCountry,
-  kind,
-  setKind,
-  interests,
-  setInterests,
   detectedRegion,
   busy,
   error,
@@ -3166,10 +3158,6 @@ function Login({
   setSigningUp: (b: boolean) => void;
   country: string;
   setCountry: (s: string) => void;
-  kind: 'business' | 'individual';
-  setKind: (k: 'business' | 'individual') => void;
-  interests: string[];
-  setInterests: (items: string[]) => void;
   detectedRegion: RegionInfo | null;
   busy: boolean;
   error: string;
