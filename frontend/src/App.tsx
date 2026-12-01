@@ -575,8 +575,7 @@ export default function App() {
             setResearchMode(savedResearch.mode);
             setPage('research');
           }
-          setSetupStep(1);
-      setScreen('setup');
+          setScreen('feed');
         })
         .catch(() => {
           if (active) setError('Could not restore your BotherHub feed. Reload to try again.');
@@ -844,8 +843,7 @@ export default function App() {
         setProfile(res.profile);
         setKind(res.profile.profile_type === 'individual' ? 'individual' : 'business');
         setRegionCountry(res.profile.country);
-        setSetupStep(1);
-      setScreen('setup');
+        setScreen('feed');
         setPage(postAuthPage);
         setPostAuthPage('home');
       }
@@ -917,8 +915,7 @@ export default function App() {
       setProfile(updated);
       setEditingInterestsOnly(false);
       setAddingWatch(false);
-      setSetupStep(1);
-      setScreen('setup');
+      setScreen('feed');
       notify('Followed topics updated.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update your topics.');
@@ -971,8 +968,7 @@ export default function App() {
       localStorage.setItem('botherhub.profile', current!.id);
       setAddingWatch(false);
       setEditingInterestsOnly(false);
-      setSetupStep(1);
-      setScreen('setup');
+      setScreen('feed');
       setPage(postAuthPage);
       setPostAuthPage('home');
     } catch (e) {
@@ -1153,8 +1149,7 @@ export default function App() {
         onCancelEdit={() => {
           setAddingWatch(false);
           setEditingInterestsOnly(false);
-          setSetupStep(1);
-      setScreen('setup');
+          setScreen('feed');
         }}
         onSaveInterestsOnly={() => void saveInterestsOnly()}
         onSubmit={finishSetup}
